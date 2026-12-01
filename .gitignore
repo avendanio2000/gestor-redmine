@@ -1,0 +1,11 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+# configuración local y claves: nunca al repo
+config.local.json
+header.txt
+claves.dat
+# generado por el diseñador de Visual Studio, no se usa
+src/RedmineGestor/Ui/MainForm.resx

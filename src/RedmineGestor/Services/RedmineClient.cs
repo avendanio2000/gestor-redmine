@@ -1,0 +1,201 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using RedmineGestor.Models;
+
+namespace RedmineGestor.Services;
+
+/// <summary>
+/// Cliente de la API REST de Redmine en SOLO LECTURA: no hay ningún método que use POST, PUT, PATCH ni DELETE.
+/// La clave es la cargada en la app o la del archivo de header (ver <see cref="Secrets"/>) y viaja solo por https.
+/// </summary>
+public sealed class RedmineClient : IDisposable
+{
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        PropertyNameCaseInsensitive = true,
+        NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowReadingFromString,
+    };
+
+    private readonly HttpClient _http;
+    private readonly Uri _base;
+
+    public bool HasKey { get; }
+
+    public RedmineClient(AppConfig config)
+    {
+        var url = config.RedmineUrl.Trim().TrimEnd('/');
+        bool configured = url.Length > 0;
+        if (!configured) url = "https://sin-configurar.invalid"; // todavía no se cargó: no se consulta nada
+        if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase)) url = "https://" + url[7..];
+        _base = new Uri(url + "/");
+
+        // sin redirecciones automáticas: Redmine redirige a /login por http y no queremos seguirlo con la clave
+        var handler = new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All };
+        _http = new HttpClient(handler) { BaseAddress = _base, Timeout = TimeSpan.FromSeconds(45) };
+        _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("RedmineGestor/0.1");
+        if (configured && Secrets.TryRedmine(config, out var name, out var value))
+        {
+            _http.DefaultRequestHeaders.TryAddWithoutValidation(name, value);
+            HasKey = true;
+        }
+    }
+
+    public string BaseUrl => _base.ToString().TrimEnd('/');
+    public string IssueUrl(int id) => $"{BaseUrl}/issues/{id}";
+
+    private async Task<T> GetAsync<T>(string relative, CancellationToken ct)
+    {
+        using var resp = await _http.GetAsync(relative, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if ((int)resp.StatusCode is >= 300 and < 400)
+            throw new RedmineException($"Redmine respondió {(int)resp.StatusCode} (redirección a login): revisá la clave de API.", resp.StatusCode);
+        if (!resp.IsSuccessStatusCode)
+            throw new RedmineException($"Redmine respondió {(int)resp.StatusCode} {resp.ReasonPhrase} en /{relative.Split('?')[0]}.", resp.StatusCode);
+        await using var s = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        var result = await JsonSerializer.DeserializeAsync<T>(s, Json, ct).ConfigureAwait(false);
+        return result ?? throw new RedmineException("Respuesta vacía de Redmine.", resp.StatusCode);
+    }
+
+    public Task<CurrentUserResponse> GetCurrentUserAsync(CancellationToken ct = default)
+        => GetAsync<CurrentUserResponse>("users/current.json", ct);
+
+    /// <summary>Avance de las consultas paginadas (traídos, total), para la barra de carga.</summary>
+    public IProgress<(int Done, int Total)>? Progress { get; set; }
+
+    /// <summary>Todos mis tickets abiertos (paginado de a 100).</summary>
+    public Task<List<Issue>> GetMyOpenIssuesAsync(CancellationToken ct = default)
+        => GetAllPagesAsync("assigned_to_id=me&status_id=open&sort=updated_on:desc", 5000, ct);
+
+    /// <summary>Todas las páginas de una consulta de issues (de a 100), con un tope de seguridad.</summary>
+    private async Task<List<Issue>> GetAllPagesAsync(string query, int max, CancellationToken ct)
+    {
+        var all = new List<Issue>();
+        int offset = 0;
+        while (all.Count < max)
+        {
+            var page = await GetAsync<IssueListResponse>($"issues.json?{query}&limit=100&offset={offset}", ct).ConfigureAwait(false);
+            all.AddRange(page.Issues);
+            offset += page.Issues.Count;
+            Progress?.Report((offset, page.TotalCount));
+            if (page.Issues.Count == 0 || offset >= page.TotalCount) break;
+        }
+        return all;
+    }
+
+    /// <summary>Todos los descendientes de un ticket, en cualquier nivel (filtro parent_id=~id).</summary>
+    public Task<List<Issue>> GetDescendantsAsync(int rootId, bool includeClosed, CancellationToken ct = default)
+        => GetAllPagesAsync($"parent_id=~{rootId}&status_id={(includeClosed ? "*" : "open")}&sort=id", 2000, ct);
+
+    /// <summary>
+    /// Tickets abiertos de un proyecto (con sus subproyectos), como la lista de Redmine.
+    /// Con projectId menor o igual a cero trae los de todos los proyectos.
+    /// </summary>
+    public Task<List<Issue>> GetProjectOpenIssuesAsync(int projectId, CancellationToken ct = default)
+        => GetAllPagesAsync((projectId > 0 ? $"project_id={projectId}&" : "") + "status_id=open&sort=updated_on:desc", 5000, ct);
+
+    /// <summary>Proyectos que puedo ver.</summary>
+    public async Task<List<NamedRef>> GetProjectsAsync(CancellationToken ct = default)
+    {
+        var all = new List<NamedRef>();
+        int offset = 0;
+        while (true)
+        {
+            var page = await GetAsync<ProjectListResponse>($"projects.json?limit=100&offset={offset}", ct).ConfigureAwait(false);
+            all.AddRange(page.Projects);
+            offset += page.Projects.Count;
+            if (page.Projects.Count == 0 || offset >= page.TotalCount) break;
+        }
+        return all;
+    }
+
+    /// <summary>
+    /// La búsqueda de Redmine (la misma de su caja "Búsqueda") limitada a tickets: asunto, descripción y notas,
+    /// abiertos y cerrados. Devuelve hasta <paramref name="max"/> números y el total encontrado.
+    /// </summary>
+    public async Task<(List<int> Ids, int Total)> SearchIssuesAsync(string text, int max, CancellationToken ct = default)
+    {
+        var ids = new List<int>();
+        int total = 0;
+        while (ids.Count < max)
+        {
+            var page = await GetAsync<SearchResponse>($"search.json?q={Uri.EscapeDataString(text)}&issues=1&limit=100&offset={ids.Count}", ct).ConfigureAwait(false);
+            total = page.TotalCount;
+            ids.AddRange(page.Results.Select(r => r.Id));
+            Progress?.Report((ids.Count, Math.Min(total, max)));
+            if (page.Results.Count == 0 || ids.Count >= total) break;
+        }
+        return (ids.Distinct().Take(max).ToList(), total);
+    }
+
+    /// <summary>Tickets abiertos que monitoreo (watcher) en Redmine.</summary>
+    public async Task<List<Issue>> GetWatchedOpenIssuesAsync(CancellationToken ct = default)
+        => (await GetAsync<IssueListResponse>("issues.json?watcher_id=me&status_id=open&limit=100", ct).ConfigureAwait(false)).Issues;
+
+    /// <summary>Hijos abiertos de un ticket (un nivel).</summary>
+    public async Task<List<Issue>> GetOpenChildrenAsync(int parentId, CancellationToken ct = default)
+        => (await GetAsync<IssueListResponse>($"issues.json?parent_id={parentId}&status_id=open&limit=100", ct).ConfigureAwait(false)).Issues;
+
+    /// <summary>Tickets por número, en cualquier estado (para los padres que no están asignados a mí).</summary>
+    public async Task<List<Issue>> GetIssuesByIdsAsync(IEnumerable<int> ids, CancellationToken ct = default)
+    {
+        var result = new List<Issue>();
+        foreach (var chunk in ids.Distinct().Chunk(50))
+        {
+            var page = await GetAsync<IssueListResponse>($"issues.json?issue_id={string.Join(',', chunk)}&status_id=*&limit=100", ct).ConfigureAwait(false);
+            result.AddRange(page.Issues);
+        }
+        return result;
+    }
+
+    public async Task<Issue> GetIssueDetailAsync(int id, CancellationToken ct = default)
+        => (await GetAsync<IssueResponse>($"issues/{id}.json?include=journals,children,relations,attachments", ct).ConfigureAwait(false)).Issue;
+
+    public async Task<List<IssueStatus>> GetStatusesAsync(CancellationToken ct = default)
+        => (await GetAsync<StatusListResponse>("issue_statuses.json", ct).ConfigureAwait(false)).IssueStatuses;
+
+    public async Task<List<NamedRef>> GetTrackersAsync(CancellationToken ct = default)
+        => (await GetAsync<TrackerListResponse>("trackers.json", ct).ConfigureAwait(false)).Trackers;
+
+    public async Task<List<NamedRef>> GetPrioritiesAsync(CancellationToken ct = default)
+        => (await GetAsync<PriorityListResponse>("enumerations/issue_priorities.json", ct).ConfigureAwait(false)).IssuePriorities;
+
+    /// <summary>Miembros de un proyecto: sirven para traducir los campos personalizados de tipo usuario.</summary>
+    public async Task<List<Membership>> GetMembershipsAsync(int projectId, CancellationToken ct = default)
+    {
+        var all = new List<Membership>();
+        int offset = 0;
+        while (true)
+        {
+            var page = await GetAsync<MembershipListResponse>($"projects/{projectId}/memberships.json?limit=100&offset={offset}", ct).ConfigureAwait(false);
+            all.AddRange(page.Memberships);
+            offset += page.Memberships.Count;
+            if (page.Memberships.Count == 0 || offset >= page.TotalCount) break;
+        }
+        return all;
+    }
+
+    /// <summary>
+    /// Descarga un adjunto. La URL se arma con la base https configurada (no se usa content_url, que Redmine
+    /// devuelve con http:// y expondría la clave).
+    /// </summary>
+    public async Task DownloadAttachmentAsync(Attachment att, string destination, CancellationToken ct = default)
+    {
+        using var resp = await _http.GetAsync($"attachments/download/{att.Id}", HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+            throw new RedmineException($"No se pudo descargar \"{att.Filename}\" ({(int)resp.StatusCode}).", resp.StatusCode);
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        var tmp = destination + ".part";
+        await using (var fs = File.Create(tmp))
+            await resp.Content.CopyToAsync(fs, ct).ConfigureAwait(false);
+        File.Move(tmp, destination, overwrite: true);
+    }
+
+    public void Dispose() => _http.Dispose();
+}
+
+public sealed class RedmineException(string message, HttpStatusCode status) : Exception(message)
+{
+    public HttpStatusCode Status { get; } = status;
+}

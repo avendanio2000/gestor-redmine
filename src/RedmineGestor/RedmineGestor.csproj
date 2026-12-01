@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <AssemblyName>RedmineGestor</AssemblyName>
+    <RootNamespace>RedmineGestor</RootNamespace>
+    <Product>Gestor Redmine</Product>
+    <Version>0.1.0</Version>
+    <!-- WFO5001: SetColorMode es experimental. WFO1000: no se usa el diseñador, los controles se arman por código -->
+    <NoWarn>$(NoWarn);WFO5001;WFO1000</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- accesibilidad de Windows (UIAutomation), para leer la selección dentro del visor de Word -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Anthropic" Version="13.14.0" />
+  </ItemGroup>
+
+</Project>
