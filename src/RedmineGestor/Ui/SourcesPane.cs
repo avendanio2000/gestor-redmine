@@ -146,7 +146,7 @@ public sealed class SourcesPane : UserControl
         _summary.Text = result.Groups.Any(g => g.Match == SourceMatch.Commit) ? $"{count} en los commits y merge requests de {who}."
             : result.Groups.Any(g => g.Match == SourceMatch.MergeRequest) ? $"{count} en merge requests o ramas de {who}. Ningún commit nombra el número."
             : result.Groups.Count > 0 ? $"No hay cambios seguros de {who}; abajo está lo dudoso, para que lo revises."
-            : $"No encontré cambios en GitLab para {who}. Se encuentran si el ticket tiene el bloque «Desarrollo» en una nota o su número está en un commit o en el título de un merge request.";
+            : $"No encontré cambios en GitLab para {who}. Se encuentran por el bloque «Desarrollo» o un enlace en las notas, por un merge request que nombre el número o por una rama que lo nombre en tus envíos o en tus proyectos.";
         // con consultas frenadas no se puede afirmar que no haya cambios
         if (result.Incomplete)
             _summary.Text = "Búsqueda incompleta: GitLab frenó algunas consultas. Esperá un minuto y apretá ↻."

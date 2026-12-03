@@ -77,6 +77,22 @@ public sealed class GlProject
     public string PathWithNamespace { get; set; } = "";
     public string? WebUrl { get; set; }
     public string? DefaultBranch { get; set; }
+    public DateTime? LastActivityAt { get; set; }
+}
+
+/// <summary>Un envío (push) propio, como lo informa la actividad de GitLab.</summary>
+public sealed class GlEvent
+{
+    public long ProjectId { get; set; }
+    public GlPushData? PushData { get; set; }
+}
+
+public sealed class GlPushData
+{
+    /// <summary>Nombre de la rama o de la etiqueta.</summary>
+    public string? Ref { get; set; }
+    public string? RefType { get; set; }
+    public string? CommitTitle { get; set; }
 }
 
 public sealed class GlBranch
@@ -219,6 +235,17 @@ public sealed class GitLabClient : IDisposable
         }
         return all;
     }
+
+    /// <summary>Mis envíos posteriores a esa fecha, en cualquier proyecto.</summary>
+    public Task<List<GlEvent>> GetMyPushEventsAsync(DateTime after, CancellationToken ct = default)
+        => GetPagesAsync<GlEvent>($"events?action=pushed&after={after:yyyy-MM-dd}", 3, ct);
+
+    /// <summary>Los proyectos donde soy miembro, los de actividad más reciente primero.</summary>
+    public Task<List<GlProject>> GetMyProjectsAsync(CancellationToken ct = default)
+        => GetPagesAsync<GlProject>("projects?membership=true&simple=true&order_by=last_activity_at", 1, ct);
+
+    public Task<List<GlBranch>> GetBranchesAsync(string project, CancellationToken ct = default)
+        => GetPagesAsync<GlBranch>($"projects/{P(project)}/repository/branches", 5, ct);
 
     public Task<GlProject?> GetProjectAsync(string project, CancellationToken ct = default)
         => GetAsync<GlProject>($"projects/{P(project)}", ct);

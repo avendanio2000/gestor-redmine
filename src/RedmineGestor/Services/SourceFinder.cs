@@ -36,12 +36,17 @@ public sealed record SourceResult(List<SourceGroup> Groups, List<string> Warning
 
 /// <summary>
 /// Busca en GitLab (solo lectura) los archivos que cambió un ticket, combinando: enlaces y ramas anotados en sus
-/// notas, merge requests que nombran su número y commits de cualquier rama cuyo mensaje lo nombra.
+/// notas, merge requests que nombran su número y commits de cualquier rama cuyo mensaje lo nombra. Si nada indica el
+/// repositorio (rama recién subida, sin merge request ni nota), lo busca por las ramas que nombran el número.
 /// </summary>
 public sealed partial class SourceFinder(GitLabClient gitlab)
 {
     private const string LinkedInNote = "enlazado en una nota";
-    private const int MaxMergeRequests = 12, MaxCommits = 30, MaxCommitProjects = 4, MaxChildren = 10;
+    private const int MaxMergeRequests = 12, MaxCommits = 30, MaxCommitProjects = 4, MaxChildren = 10, MaxSearchedProjects = 15;
+
+    // actividad, proyectos y ramas ya consultados: recorrer tickets sin fuentes no repite las mismas preguntas
+    private static readonly TimeSpan RecentFor = TimeSpan.FromMinutes(5);
+    private readonly Dictionary<string, (DateTime At, object Value)> _recent = new();
 
     private readonly Dictionary<int, SourceResult> _cache = new();
 
@@ -60,9 +65,18 @@ public sealed partial class SourceFinder(GitLabClient gitlab)
 
     public bool IsConfigured => gitlab.IsConfigured;
 
-    public void ClearCache() => _cache.Clear();
+    public void ClearCache()
+    {
+        _cache.Clear();
+        _recent.Clear();
+    }
 
-    public void Forget(int issueId) => _cache.Remove(issueId);
+    /// <summary>Olvida lo de ese ticket para volver a preguntar (también lo consultado hace poco: pudo haber un envío).</summary>
+    public void Forget(int issueId)
+    {
+        _cache.Remove(issueId);
+        _recent.Clear();
+    }
 
     private sealed class Candidate
     {
@@ -241,7 +255,17 @@ public sealed partial class SourceFinder(GitLabClient gitlab)
                 groups.Add(group);
             });
 
-        // 5) commits de cualquier rama que nombran el ticket, en los repositorios ya identificados
+        // 5) sin nada que indique el repositorio (ni nota, ni enlace, ni merge request): se lo busca por las ramas
+        var byBranch = new List<(string Project, string Branch)>();
+        if (projects.Count == 0)
+            await Try("búsqueda de ramas", async () =>
+            {
+                progress?.Report("Sin merge request ni nota: buscando ramas que nombren el ticket…");
+                byBranch = await FindBranchesAsync(mentions, issue.CreatedOn.AddDays(-2), ct);
+                foreach (var found in byBranch) projects.Add(found.Project);
+            });
+
+        // 6) commits de cualquier rama que nombran el ticket, en los repositorios ya identificados
         foreach (var project in projects.Take(MaxCommitProjects).ToList())
             await Try($"commits de {Short(project)}", async () =>
             {
@@ -249,6 +273,11 @@ public sealed partial class SourceFinder(GitLabClient gitlab)
                 foreach (var commit in await gitlab.GetCommitsSinceAsync(project, issue.CreatedOn.AddDays(-2), ct))
                     if (mentions.IsMatch($"{commit.Title}\n{commit.Message}")) AddCommit(project, commit);
             });
+
+        foreach (var (project, branch) in byBranch.Where(b => !EnvironmentBranch().IsMatch(b.Branch)))
+            warnings.Add(commits.Values.Any(c => c.Project == project)
+                ? $"Sin merge request ni nota en el ticket: {Short(project)} se encontró por la rama {branch}."
+                : $"La rama {branch} de {Short(project)} nombra el ticket, pero sus commits no: revisala en GitLab.");
 
         var chosen = commits.Values.OrderByDescending(x => x.Commit.CommittedDate).ToList();
         if (chosen.Count > MaxCommits) warnings.Add($"Hay {chosen.Count} commits que nombran el ticket; se muestran los {MaxCommits} más recientes.");
@@ -272,6 +301,43 @@ public sealed partial class SourceFinder(GitLabClient gitlab)
         ct.ThrowIfCancellationRequested();
         if (!incomplete) _cache[issue.Id] = result; // incompleto: la próxima vez se vuelve a consultar
         return result;
+    }
+
+    /// <summary>
+    /// Ramas que nombran el ticket (en su nombre o en su último commit): primero entre mis envíos, que alcanzan
+    /// cualquier proyecto, y después en los proyectos donde soy miembro, para lo que hayan subido otros.
+    /// </summary>
+    private async Task<List<(string Project, string Branch)>> FindBranchesAsync(Regex mentions, DateTime since, CancellationToken ct)
+    {
+        var found = new List<(string Project, string Branch)>();
+        void Add(string project, string branch)
+        {
+            if (!found.Contains((project, branch))) found.Add((project, branch));
+        }
+
+        var mine = await Recent("proyectos", () => gitlab.GetMyProjectsAsync(ct));
+        foreach (var sent in await Recent($"envíos {since:yyyy-MM-dd}", () => gitlab.GetMyPushEventsAsync(since, ct)))
+        {
+            if (sent.PushData is not { RefType: "branch", Ref: { } branch } push || !mentions.IsMatch($"{branch}\n{push.CommitTitle}")) continue;
+            var path = mine.FirstOrDefault(p => p.Id == sent.ProjectId)?.PathWithNamespace
+                ?? (await gitlab.GetProjectAsync(sent.ProjectId.ToString(), ct))?.PathWithNamespace;
+            if (path != null) Add(path, branch);
+        }
+
+        // solo proyectos con actividad desde que existe el ticket
+        foreach (var project in mine.Where(p => p.LastActivityAt is not { } active || active >= since).Take(MaxSearchedProjects))
+            foreach (var branch in await Recent("ramas " + project.PathWithNamespace, () => gitlab.GetBranchesAsync(project.PathWithNamespace, ct)))
+                if (mentions.IsMatch($"{branch.Name}\n{branch.Commit?.Title}"))
+                    Add(project.PathWithNamespace, branch.Name);
+        return found;
+    }
+
+    private async Task<T> Recent<T>(string key, Func<Task<T>> ask) where T : class
+    {
+        if (_recent.TryGetValue(key, out var known) && DateTime.UtcNow - known.At < RecentFor) return (T)known.Value;
+        var value = await ask();
+        _recent[key] = (DateTime.UtcNow, value);
+        return value;
     }
 
     private static string Short(string project) => project[(project.LastIndexOf('/') + 1)..];
