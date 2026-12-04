@@ -70,6 +70,13 @@ public sealed class AppConfig
     public int AttachmentsHeight { get; set; }
     public double SourcesListRatio { get; set; }
 
+    /// <summary>
+    /// Anchos de columnas ajustados a mano en las ventanas de horas (ventana → columna → píxeles a 96 DPI) y si se
+    /// muestra la columna "Cargado el". Valen para cualquier ticket o nodo.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, int>> GridColumnWidths { get; set; } = new();
+    public bool HoursLoadedColumn { get; set; }
+
     /// <summary>Voz SAPI5 para leer la vista previa; vacío = la primera en español.</summary>
     public string Voice { get; set; } = "";
 
@@ -124,7 +131,10 @@ public sealed class AppConfig
 
     // al leerlas de config.json se vuelve a comparar sin distinguir mayúsculas
     private void CompleteListValues()
-        => ListValues = new Dictionary<string, Dictionary<string, string>>(ListValues ?? new(), StringComparer.OrdinalIgnoreCase);
+    {
+        ListValues = new Dictionary<string, Dictionary<string, string>>(ListValues ?? new(), StringComparer.OrdinalIgnoreCase);
+        GridColumnWidths ??= new();
+    }
     // ───────────────────────────────────────────────────────────────────────
 
     public static string ConfigDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RedmineGestor");

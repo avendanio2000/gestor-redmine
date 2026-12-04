@@ -19,6 +19,7 @@ public sealed class IssueDetailPanel : Panel
     public event EventHandler<int>? IssueLinkClicked;
     public event EventHandler<Issue>? OpenInBrowser;
     public event EventHandler<(int Id, bool Follow)>? FollowRequested;
+    public event EventHandler<Issue>? TimeRequested;
 
     /// <summary>Cambió el color del encabezado o la opción de aplicarlo también al árbol.</summary>
     public event EventHandler? ColorsChanged;
@@ -43,6 +44,7 @@ public sealed class IssueDetailPanel : Panel
             view.IssueLinkClicked += (_, id) => IssueLinkClicked?.Invoke(this, id);
             view.OpenInBrowser += (_, issue) => OpenInBrowser?.Invoke(this, issue);
             view.FollowRequested += (_, req) => FollowRequested?.Invoke(this, req);
+            view.TimeRequested += (_, issue) => TimeRequested?.Invoke(this, issue);
             view.PinRequested += (_, _) => TogglePin();
             view.ColorRequested += (_, _) => ChooseColor();
             view.ReadRequested += (_, request) => ReadRequested?.Invoke(this, request);

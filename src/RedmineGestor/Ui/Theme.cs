@@ -195,6 +195,19 @@ public static class Theme
         else g.DrawLines(p, new[] { new PointF(cx - 2, cy - 4), new PointF(cx + 2, cy), new PointF(cx - 2, cy + 4) });
     }
 
+    /// <summary>Reloj de arena (horas imputadas) centrado en el recuadro: dos tapas, los vidrios cruzados y la arena abajo.</summary>
+    public static void DrawHourglass(Graphics g, RectangleF r, Color ink)
+    {
+        float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, w = r.Width * 0.2f, h = r.Height * 0.27f, glass = w * 0.8f;
+        using var pen = new Pen(ink, Math.Max(1.2f, r.Width / 20f)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+        g.DrawLine(pen, cx - w, cy - h, cx + w, cy - h);
+        g.DrawLine(pen, cx - w, cy + h, cx + w, cy + h);
+        g.DrawLines(pen, new[] { new PointF(cx - glass, cy - h), new PointF(cx, cy), new PointF(cx + glass, cy + h) });
+        g.DrawLines(pen, new[] { new PointF(cx + glass, cy - h), new PointF(cx, cy), new PointF(cx - glass, cy + h) });
+        using var sand = new SolidBrush(ink);
+        g.FillPolygon(sand, new[] { new PointF(cx, cy + h * 0.3f), new PointF(cx + glass * 0.75f, cy + h), new PointF(cx - glass * 0.75f, cy + h) });
+    }
+
     /// <summary>Insignia tipo "LOCAL / NUBE".</summary>
     public static SizeF DrawBadge(Graphics g, string text, Font f, Color c, float x, float y, bool alignRight = false)
     {

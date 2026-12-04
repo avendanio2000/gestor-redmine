@@ -191,6 +191,8 @@ public sealed class MainForm : Form
         new ToolTip().SetToolTip(expand, "Expandir todo");
         new ToolTip().SetToolTip(collapse, "Contraer todo");
         _treeHeader.Buttons.Controls.AddRange(new Control[] { expand, collapse });
+        // el alto sale de los botones: con la pantalla escalada no entraban y se les comía el borde de abajo
+        _treeHeader.Height = Math.Max(_treeHeader.Height, expand.PreferredSize.Height + 10);
 
         var ro = new ToolStripLabel("SOLO LECTURA") { Alignment = ToolStripItemAlignment.Right, ForeColor = Theme.Up, Font = Theme.Caption, Margin = new Padding(8, 1, 0, 2) };
         _tools.Items.AddRange(new ToolStripItem[]
@@ -275,6 +277,7 @@ public sealed class MainForm : Form
         _detail.IssueLinkClicked += async (_, id) => { _userChose = true; await GoToIssueAsync(id); };
         _detail.OpenInBrowser += (_, issue) => DarkControls.Shell(_client.IssueUrl(issue.Id));
         _detail.FollowRequested += async (_, req) => await SetFollowedAsync(new[] { req.Id }, req.Follow);
+        _detail.TimeRequested += (_, issue) => ShowTimeEntries(issue);
         _detail.ColorsChanged += (_, _) => ApplyTreeColor();
         _board.IssueChosen += async (_, id) => { _userChose = true; ShowBoard(false); await GoToIssueAsync(id); };
         _attachments.Status += (_, s) => SetStatus(s);
@@ -319,6 +322,7 @@ public sealed class MainForm : Form
         _summarySplit.OnUserMove(() => { _cfg.SummaryHeight = _summarySplit.Panel2.Height; _cfg.Save(); });
 
         _tree.IsFollowedLocally = _repo.IsFollowedLocally;
+        _tree.HoursRequested += (_, scope) => ShowNodeHours(scope);
         _tree.FollowRequested += async (_, req) => await SetFollowedAsync(new[] { req.Id }, req.Follow);
         _btnFollow.Click += async (_, _) => await AskFollowAsync();
 
@@ -635,6 +639,25 @@ public sealed class MainForm : Form
         _search.Items.AddRange(_cfg.RecentSearches.Cast<object>().ToArray());
         _search.Text = text;
         _searchEventsOff = false;
+    }
+
+    private void ShowTimeEntries(Issue issue)
+    {
+        using var dialog = new TimeEntriesDialog(_repo, _cfg, issue, _client.BaseUrl);
+        dialog.ShowDialog(this);
+    }
+
+    // con más tickets que esto se avisa antes: hay una consulta a Redmine por cada uno
+    private const int ManyTickets = 150;
+
+    private void ShowNodeHours(HoursScope scope)
+    {
+        if (scope.Issues.Count > ManyTickets && MessageBox.Show(this,
+                $"Este nodo tiene {scope.Issues.Count} tickets y hay que consultar las horas de cada uno; puede demorar.\n\n¿Seguir?",
+                "Horas del nodo", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return;
+        using var dialog = new GroupHoursDialog(_repo, _cfg, scope, _client.BaseUrl);
+        dialog.ShowDialog(this);
     }
 
     // ── seguir ─────────────────────────────────────────────────────────────

@@ -328,6 +328,81 @@ public sealed class IssueRepository
         return issue;
     }
 
+    // tope de tickets (con subtareas) a los que se les lee el histórico para saber su estado en cada imputación
+    private const int MaxTimeSheetIssues = 40;
+
+    /// <summary>Horas imputadas a un ticket (y a sus subtareas si se pide), siempre leídas de nuevo.</summary>
+    public async Task<List<TimeRow>> GetTimeSheetAsync(int issueId, bool withSubtasks, CancellationToken ct = default)
+    {
+        var entries = await _client.GetTimeEntriesAsync(issueId, withSubtasks, ct);
+        var issues = new Dictionary<int, Issue>();
+        foreach (var id in entries.Select(e => e.Issue?.Id ?? 0).Where(id => id > 0).Distinct().Take(MaxTimeSheetIssues))
+        {
+            try
+            {
+                var detail = await _client.GetIssueDetailAsync(id, ct);
+                Remember(detail.AssignedTo);
+                foreach (var j in detail.Journals ?? new()) Remember(j.User);
+                issues[id] = detail;
+            }
+            catch (RedmineException)
+            {
+                // ticket que no puedo leer: sus filas quedan sin estado
+            }
+        }
+        foreach (var e in entries) Remember(e.User);
+        return TimeSheet.Build(entries, issues, StatusName, UserName);
+    }
+
+    // consultas simultáneas al leer las horas de muchos tickets: Redmine solo las entrega de a un ticket
+    private const int ParallelReads = 5;
+
+    /// <summary>Horas de cada uno de esos tickets (sin sus subtareas). <paramref name="progress"/> avisa cuántos van.</summary>
+    public async Task<List<TicketHours>> GetTicketHoursAsync(IReadOnlyList<Issue> issues, IProgress<int>? progress, CancellationToken ct = default)
+    {
+        using var gate = new SemaphoreSlim(ParallelReads);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        int done = 0;
+        var tasks = issues.Select(async issue =>
+        {
+            await gate.WaitAsync(stop.Token);
+            try
+            {
+                var entries = await _client.GetTimeEntriesAsync(issue.Id, withSubtasks: false, stop.Token);
+                var status = "";
+                if (entries.Count > 0)
+                {
+                    foreach (var e in entries) Remember(e.User);
+                    try
+                    {
+                        var detail = await _client.GetIssueDetailAsync(issue.Id, stop.Token);
+                        status = TimeSheet.StatusWhen(detail, TimeSheet.LastLoaded(entries), StatusName);
+                    }
+                    catch (RedmineException)
+                    {
+                        // sin acceso al histórico: la fila queda sin estado
+                    }
+                }
+                return new TicketHours(issue, entries, status, Failed: false);
+            }
+            catch (RedmineException)
+            {
+                return new TicketHours(issue, new List<TimeEntry>(), "", Failed: true);
+            }
+            catch
+            {
+                stop.Cancel(); // sin conexión: no seguir intentando con el resto
+                throw;
+            }
+            finally
+            {
+                gate.Release();
+                progress?.Report(++done);
+            }
+        }).ToList();
+        return (await Task.WhenAll(tasks)).ToList();
+    }
+
     public string StatusName(string? raw) => int.TryParse(raw, out var id) && Statuses.TryGetValue(id, out var s) ? s.Name : raw ?? "";
     public string PriorityName(string? raw) => int.TryParse(raw, out var id) && Priorities.TryGetValue(id, out var s) ? s : raw ?? "";
     public string TrackerName(string? raw) => int.TryParse(raw, out var id) && Trackers.TryGetValue(id, out var s) ? s : raw ?? "";

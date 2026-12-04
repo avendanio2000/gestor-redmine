@@ -1,7 +1,7 @@
 namespace RedmineGestor.Ui;
 
 /// <summary>
-/// Barrita de carga de la barra de estado, en los colores del tema: con avance cuando se conoce el total y con un
+/// Barrita de carga (barra de estado y ventanas de horas), en los colores del tema: con avance cuando se conoce el total y con un
 /// segmento en movimiento cuando no. (La nativa se ve blanca en modo oscuro.)
 /// </summary>
 public sealed class LoadBar : Control
@@ -9,6 +9,9 @@ public sealed class LoadBar : Control
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 30 };
     private float _phase;
     private float _ratio = -1;   // negativo = sin total conocido
+
+    /// <summary>Color de lo que la rodea (la barra de estado, salvo que se diga otro).</summary>
+    public Color Surface { get; init; } = Theme.Panel;
 
     public LoadBar()
     {
@@ -42,7 +45,7 @@ public sealed class LoadBar : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
-        g.Clear(Theme.Panel);
+        g.Clear(Surface);
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
         var track = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
         Theme.FillRound(g, track, 4, Theme.Control, Theme.Border);

@@ -104,6 +104,9 @@ public sealed partial class IssueDetailView : Control
     /// <summary>Botones + y − del encabezado: seguir o dejar de seguir el ticket mostrado.</summary>
     public event EventHandler<(int Id, bool Follow)>? FollowRequested;
 
+    /// <summary>Botón del reloj de arena del encabezado: ver las horas imputadas al ticket mostrado.</summary>
+    public event EventHandler<Issue>? TimeRequested;
+
     public IssueDetailView(IssueRepository repo, AppConfig cfg)
     {
         _repo = repo;
@@ -476,7 +479,7 @@ public sealed partial class IssueDetailView : Control
         }
     }
 
-    /// <summary>Botones + y − abajo a la derecha del encabezado. Devuelve el ancho que ocupan.</summary>
+    /// <summary>Botones de horas, + y − abajo a la derecha del encabezado. Devuelve el ancho que ocupan.</summary>
     private int PaintFollowButtons(Graphics g, Rectangle header, Issue issue)
     {
         int size = Theme.S(24), gap = Theme.S(6);
@@ -495,15 +498,33 @@ public sealed partial class IssueDetailView : Control
             : issue.Follow == FollowKind.Child ? "Lo ves por ser hijo de un ticket seguido"
             : $"No estás siguiendo el #{id}"));
         if (followed) _links.Add((minus, () => FollowRequested?.Invoke(this, (id, false))));
-        return 2 * size + gap + 8;
+
+        // horas imputadas: separado de los de seguir
+        var time = new Rectangle(plus.X - 2 * gap - size, plus.Y, size, size);
+        bool loaded = issue.CreatedOn != default;
+        DrawHoursButton(g, time, loaded);
+        _tips.Add((time, $"Horas imputadas al #{id}" + (issue.SpentHours is > 0 ? $" ({Hours(issue.SpentHours)})" : "")));
+        if (loaded) _links.Add((time, () => TimeRequested?.Invoke(this, issue)));
+        return 3 * size + 3 * gap + 8;
     }
 
-    private void DrawRoundButton(Graphics g, Rectangle r, bool vertical, bool enabled)
+    private void DrawCircle(Graphics g, Rectangle r, bool enabled)
     {
         bool hot = enabled && r.Contains(PointToClient(MousePosition));
         var fill = hot ? Theme.Mix(Theme.Accent, 200, Theme.Panel) : Theme.Control;
         using (var b = new SolidBrush(enabled ? fill : Theme.Mix(Theme.Control, 120, Theme.Panel))) g.FillEllipse(b, r);
         using (var p = new Pen(enabled ? Theme.Line : Theme.Border, 1f)) g.DrawEllipse(p, r);
+    }
+
+    private void DrawHoursButton(Graphics g, Rectangle r, bool enabled)
+    {
+        DrawCircle(g, r, enabled);
+        Theme.DrawHourglass(g, r, enabled ? Theme.TextMain : Theme.Gray);
+    }
+
+    private void DrawRoundButton(Graphics g, Rectangle r, bool vertical, bool enabled)
+    {
+        DrawCircle(g, r, enabled);
         float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, arm = r.Width * 0.24f;
         using var pen = new Pen(enabled ? Theme.TextMain : Theme.Gray, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
         g.DrawLine(pen, cx - arm, cy, cx + arm, cy);

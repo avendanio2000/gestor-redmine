@@ -152,6 +152,23 @@ public sealed class RedmineClient : IDisposable
     public async Task<Issue> GetIssueDetailAsync(int id, CancellationToken ct = default)
         => (await GetAsync<IssueResponse>($"issues/{id}.json?include=journals,children,relations,attachments", ct).ConfigureAwait(false)).Issue;
 
+    /// <summary>
+    /// Horas imputadas a un ticket; con <paramref name="withSubtasks"/> también las de todas sus subtareas
+    /// (filtro issue_id=~id). Sin permiso para verlas, Redmine devuelve la lista vacía.
+    /// </summary>
+    public async Task<List<TimeEntry>> GetTimeEntriesAsync(int issueId, bool withSubtasks, CancellationToken ct = default)
+    {
+        var all = new List<TimeEntry>();
+        var filter = (withSubtasks ? "~" : "") + issueId;
+        while (all.Count < 5000)
+        {
+            var page = await GetAsync<TimeEntryListResponse>($"time_entries.json?issue_id={filter}&limit=100&offset={all.Count}", ct).ConfigureAwait(false);
+            all.AddRange(page.TimeEntries);
+            if (page.TimeEntries.Count == 0 || all.Count >= page.TotalCount) break;
+        }
+        return all;
+    }
+
     public async Task<List<IssueStatus>> GetStatusesAsync(CancellationToken ct = default)
         => (await GetAsync<StatusListResponse>("issue_statuses.json", ct).ConfigureAwait(false)).IssueStatuses;
 

@@ -168,6 +168,21 @@ public sealed class Issue
 
 public enum FollowKind { None, Local, Watched, Child }
 
+/// <summary>Una imputación de horas (de la issue solo viene el número). Redmine no le pone título: tiene actividad y comentario.</summary>
+public sealed class TimeEntry
+{
+    public int Id { get; set; }
+    public NamedRef? Issue { get; set; }
+    public NamedRef? User { get; set; }
+    public NamedRef? Activity { get; set; }
+    public double Hours { get; set; }
+    public string? Comments { get; set; }
+    public DateTime SpentOn { get; set; }
+    public DateTime CreatedOn { get; set; }
+    public DateTime UpdatedOn { get; set; }
+    public List<CustomFieldValue> CustomFields { get; set; } = new();
+}
+
 public sealed class IssueStatus
 {
     public int Id { get; set; }
@@ -192,6 +207,7 @@ public sealed class CurrentUser
 // ── envoltorios de las respuestas ──────────────────────────────────────────
 public sealed class IssueListResponse { public List<Issue> Issues { get; set; } = new(); public int TotalCount { get; set; } public int Offset { get; set; } public int Limit { get; set; } }
 public sealed class IssueResponse { public Issue Issue { get; set; } = new(); }
+public sealed class TimeEntryListResponse { public List<TimeEntry> TimeEntries { get; set; } = new(); public int TotalCount { get; set; } }
 public sealed class StatusListResponse { public List<IssueStatus> IssueStatuses { get; set; } = new(); }
 public sealed class TrackerListResponse { public List<NamedRef> Trackers { get; set; } = new(); }
 public sealed class PriorityListResponse { public List<NamedRef> IssuePriorities { get; set; } = new(); }

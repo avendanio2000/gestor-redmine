@@ -5,6 +5,10 @@ namespace RedmineGestor.Ui;
 
 public enum GroupMode { Proyecto, Estado, Tipo, Asignado, Origen, Ninguno }
 
+/// <summary>Un nodo del árbol del que se quieren ver las horas: los tickets que cuelgan de él.</summary>
+/// <param name="Parent">El ticket del nodo, o null si es un grupo.</param>
+public sealed record HoursScope(string Title, Issue? Parent, IReadOnlyList<Issue> Issues, Color Accent);
+
 /// <summary>
 /// Árbol lateral dibujado a mano: grupos plegables con color de acento,
 /// tarjetas redondeadas con borde del color del estado y conectores en ángulo recto entre padres e hijos.
@@ -21,6 +25,7 @@ public sealed class IssueTreeView : Control
         public readonly List<Node> Children = new();
         public int Count;     // tickets míos debajo
         public int Overdue;   // vencidos debajo
+        public bool FollowedCopy; // asignado a mí que además sigo a mano: la segunda tarjeta, en "Seguidos"
     }
 
     private sealed class Row
@@ -37,7 +42,10 @@ public sealed class IssueTreeView : Control
     private readonly List<Row> _rows = new();
     private readonly HashSet<string> _closed = new();
     private int _hover = -1;
+    private bool _hoverHours; // el mouse está sobre el reloj de arena de la fila
+    private readonly ToolTip _tip = new();
     private int? _selectedId;
+    private string? _selectedKey; // un ticket puede estar dos veces: cuál de sus tarjetas está elegida
     private int _contentH;
 
     public int DormantDays { get; set; } = 30;
@@ -128,6 +136,16 @@ public sealed class IssueTreeView : Control
             tops = mineList.Where(Matches).Select(i => new Node { Issue = i, Key = "i" + i.Id }).ToList();
         }
 
+        // por origen, lo que está asignado a mí y además sigo a mano aparece en los dos nodos
+        int copies = 0;
+        if (mode == GroupMode.Origen)
+        {
+            var again = tops.Where(n => n.Issue!.IsMine && IsFollowedLocally?.Invoke(n.Issue.Id) == true)
+                .Select(n => new Node { Issue = n.Issue, Key = "f" + n.Issue!.Id, FollowedCopy = true }).ToList();
+            tops.AddRange(again);
+            copies = again.Count;
+        }
+
         foreach (var t in tops) Sort(t);
         tops = tops.OrderBy(SortKey).ToList();
 
@@ -141,7 +159,7 @@ public sealed class IssueTreeView : Control
             {
                 GroupMode.Estado => n => n.Issue!.StatusName,
                 GroupMode.Tipo => n => n.Issue!.TrackerName,
-                GroupMode.Origen => n => n.Issue!.IsMine ? "Asignados a mí" : n.Issue!.IsFollowed ? "Seguidos" : "Otros",
+                GroupMode.Origen => n => n.FollowedCopy ? "Seguidos" : n.Issue!.IsMine ? "Asignados a mí" : n.Issue!.IsFollowed ? "Seguidos" : "Otros",
                 GroupMode.Asignado => n => n.Issue!.AssignedTo?.Name ?? "(sin asignar)",
                 _ => n => n.Issue!.ProjectName,
             };
@@ -159,7 +177,7 @@ public sealed class IssueTreeView : Control
             _roots.Sort((a, b) => b.Count.CompareTo(a.Count));
         }
         foreach (var r in _roots) Count(r);
-        MatchCount = _roots.Sum(r => r.Count + (r.Issue is { IsContext: false } ? 1 : 0));
+        MatchCount = _roots.Sum(r => r.Count + (r.Issue is { IsContext: false } ? 1 : 0)) - copies;
         Relayout();
     }
 
@@ -223,19 +241,26 @@ public sealed class IssueTreeView : Control
     /// <summary>Selecciona un ticket, abre sus ancestros y lo trae a la vista.</summary>
     public bool SelectIssue(int id, bool raise = true)
     {
+        var paths = new List<List<Node>>();
         foreach (var r in _roots)
         {
-            var path = new List<Node>();
-            if (!PathTo(r, id, path)) continue;
-            foreach (var p in path.Take(path.Count - 1)) _closed.Remove(p.Key);
-            Relayout();
-            _selectedId = id;
-            EnsureVisible();
-            Invalidate();
-            if (raise && path[^1].Issue is { } issue) IssueSelected?.Invoke(this, issue);
-            return true;
+            var found = new List<Node>();
+            if (PathTo(r, id, found)) paths.Add(found);
         }
-        return false;
+        if (paths.Count == 0) return false;
+
+        // si está dos veces: se queda en la tarjeta ya elegida; si no, en una que se vea sin desplegar nada
+        var path = paths.FirstOrDefault(p => p[^1].Key == _selectedKey)
+                   ?? paths.FirstOrDefault(p => p.Take(p.Count - 1).All(n => !_closed.Contains(n.Key)))
+                   ?? paths[0];
+        foreach (var p in path.Take(path.Count - 1)) _closed.Remove(p.Key);
+        Relayout();
+        _selectedId = id;
+        _selectedKey = path[^1].Key;
+        EnsureVisible();
+        Invalidate();
+        if (raise && path[^1].Issue is { } issue) IssueSelected?.Invoke(this, issue);
+        return true;
     }
 
     // ── layout ─────────────────────────────────────────────────────────────
@@ -280,7 +305,7 @@ public sealed class IssueTreeView : Control
 
     private void EnsureVisible()
     {
-        var row = _rows.FirstOrDefault(r => r.Node.Issue?.Id == _selectedId);
+        var row = _rows.FirstOrDefault(r => r.Node.Key == _selectedKey);
         if (row == null || !_scroll.Visible) return;
         int top = _scroll.Value;
         if (row.Y < top) _scroll.Value = Math.Max(0, row.Y - 8);
@@ -330,8 +355,54 @@ public sealed class IssueTreeView : Control
             if (rc.Bottom < 0 || rc.Top > ClientSize.Height) continue;
             if (r.Node.IsGroup) DrawGroup(g, r.Node, rc, i == _hover);
             else DrawCard(g, r.Node, rc, i == _hover);
+            if (HoursRect(r.Node, rc) is { } hours) DrawHours(g, hours, i == _hover && _hoverHours);
         }
     }
+
+    // ── reloj de arena de los nodos padres ─────────────────────────────────
+
+    /// <summary>Dónde va el reloj de arena: solo en los nodos que tienen otros debajo.</summary>
+    private static Rectangle? HoursRect(Node n, Rectangle rc)
+    {
+        if (n.Children.Count == 0) return null;
+        if (n.IsGroup)
+        {
+            // a la izquierda de los contadores, alineado entre grupos; si los números son muy anchos, se corre
+            int size = Math.Min(Theme.S(17), rc.Height - 8);
+            int counters = 8 + TextRenderer.MeasureText(n.Count.ToString(), Theme.Small).Width
+                             + (n.Overdue > 0 ? TextRenderer.MeasureText($"▼ {n.Overdue}", Theme.Small).Width + 4 : 0);
+            int end = rc.Right - Math.Max(Theme.S(64), counters + Theme.S(2));
+            return new Rectangle(end - size, rc.Y + (rc.Height - size) / 2, size, size);
+        }
+        int small = Theme.S(16);
+        return n.Issue!.IsContext
+            ? new Rectangle(rc.Right - small - 6, rc.Y + (rc.Height - small) / 2, small, small)
+            : new Rectangle(rc.Right - Theme.S(75), rc.Bottom - small - 5, small, small); // junto a las fichas de vencimiento
+    }
+
+    private static void DrawHours(Graphics g, Rectangle r, bool hot)
+    {
+        // en reposo, el gris de las barras de título; se destaca recién al pasar el mouse
+        using (var b = new SolidBrush(hot ? Theme.Mix(Theme.Accent, 200, Theme.Panel) : Theme.Mix(Theme.Gray, 70, Theme.Back))) g.FillEllipse(b, r);
+        using (var p = new Pen(hot ? Theme.Accent : Theme.Mix(Theme.Gray, 140, Theme.Back), 1f)) g.DrawEllipse(p, r);
+        Theme.DrawHourglass(g, r, hot ? Color.White : Theme.TextDim);
+    }
+
+    private static HoursScope ScopeOf(Node n)
+    {
+        var issues = new Dictionary<int, Issue>();
+        void Walk(Node c)
+        {
+            if (c.Issue is { } i) issues.TryAdd(i.Id, i);
+            foreach (var k in c.Children) Walk(k);
+        }
+        foreach (var c in n.Children) Walk(c);
+        return n.IsGroup
+            ? new HoursScope(n.Title, null, issues.Values.ToList(), n.Accent)
+            : new HoursScope($"#{n.Issue!.Id}", n.Issue, issues.Values.ToList(), Theme.StatusColor(n.Issue.StatusName));
+    }
+
+    private bool OverHours(int row, Point p) => row >= 0 && HoursRect(_rows[row].Node, RectOf(_rows[row])) is { } r && r.Contains(p);
 
     private void DrawGroup(Graphics g, Node n, Rectangle rc, bool hover)
     {
@@ -351,6 +422,7 @@ public sealed class IssueTreeView : Control
         var cw = TextRenderer.MeasureText(cnt, Theme.Small).Width;
         TextRenderer.DrawText(g, cnt, Theme.Small, new Rectangle(right - cw, rc.Y, cw, rc.Height), Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
         right -= cw + 6;
+        if (HoursRect(n, rc) is { } hours) right = Math.Min(right, hours.Left - 6);
         TextRenderer.DrawText(g, n.Title, Theme.Bold, new Rectangle(rc.X + 24, rc.Y, right - rc.X - 24, rc.Height), Theme.TextMain,
             TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
@@ -358,7 +430,7 @@ public sealed class IssueTreeView : Control
     private void DrawCard(Graphics g, Node n, Rectangle rc, bool hover)
     {
         var issue = n.Issue!;
-        bool sel = issue.Id == _selectedId;
+        bool sel = n.Key == _selectedKey;
         var sc = Theme.StatusColor(issue.StatusName);
         var rf = new RectangleF(rc.X + 0.5f, rc.Y + 0.5f, rc.Width - 1, rc.Height - 1);
         // tarjeta final con color propio: el texto pasa a blanco o negro y el borde conserva el color del estado
@@ -404,8 +476,10 @@ public sealed class IssueTreeView : Control
         int right = rc.Right - 7;
         const TextFormatFlags one = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
 
+        var hoursAt = HoursRect(n, rc);
         if (issue.IsContext)
         {
+            if (hoursAt is { } button) right = button.Left - 4;
             var line = $"#{issue.Id}  {issue.Subject}";
             TextRenderer.DrawText(g, line, Theme.Small, new Rectangle(x, rc.Y + 5, right - x, 17), Theme.TextDim, one);
             TextRenderer.DrawText(g, $"{issue.TrackerName} · {issue.StatusName} · {issue.AssignedTo?.Name ?? "sin asignar"}", Theme.Tiny,
@@ -420,6 +494,7 @@ public sealed class IssueTreeView : Control
         TextRenderer.DrawText(g, "#" + issue.Id, Theme.Bold, new Rectangle(x, rc.Y + 5, right - sw - x - 4, 17), strong, one);
         // insignia de origen: MÍO en los alcances amplios; SEGUIDO / MONITOREO si no es mío pero lo sigo
         (string Label, Color Color)? badge = HighlightMine && issue.IsMine ? ("MÍO", Theme.AccentSoft)
+            : n.FollowedCopy ? FollowBadge(FollowKind.Local)
             : issue.IsFollowed && !issue.IsMine ? FollowBadge(issue.Follow) : null;
         int leftEnd = x + TextRenderer.MeasureText(g, "#" + issue.Id, Theme.Bold, Size.Empty, TextFormatFlags.NoPadding).Width;
         if (badge is { } bdg && leftEnd + 6 + 40 < right - sw)
@@ -444,7 +519,8 @@ public sealed class IssueTreeView : Control
             chipsRight -= (int)Theme.DrawBadge(g, left == 0 ? "hoy" : $"{-left} d", Theme.Tiny, Theme.Amber, chipsRight, rc.Y + 27, alignRight: true).Width + 3;
         else if (issue.DaysSinceUpdate >= DormantDays && !issue.IsClosed)
             chipsRight -= (int)Theme.DrawBadge(g, $"zz {issue.DaysSinceUpdate} d", Theme.Tiny, Theme.Gray, chipsRight, rc.Y + 27, alignRight: true).Width + 3;
-        TextRenderer.DrawText(g, issue.Subject, Theme.Small, new Rectangle(x, rc.Y + 27, chipsRight - x - 2, 16), dim, one);
+        int subjectRight = hoursAt is { } icon ? Math.Min(chipsRight, icon.Left - 3) : chipsRight;
+        TextRenderer.DrawText(g, issue.Subject, Theme.Small, new Rectangle(x, rc.Y + 27, subjectRight - x - 2, 16), dim, one);
 
         // barra de % realizado al pie
         if (issue.DoneRatio > 0)
@@ -478,14 +554,21 @@ public sealed class IssueTreeView : Control
     {
         base.OnMouseMove(e);
         int h = HitRow(e.Location);
-        if (h != _hover) { _hover = h; Invalidate(); }
+        bool over = OverHours(h, e.Location);
+        if (h != _hover || over != _hoverHours)
+        {
+            _hover = h;
+            _hoverHours = over;
+            _tip.SetToolTip(this, over ? "Horas imputadas en los tickets de este nodo" : null);
+            Invalidate();
+        }
         Cursor = h >= 0 ? Cursors.Hand : Cursors.Default;
     }
 
     protected override void OnMouseLeave(EventArgs e)
     {
         base.OnMouseLeave(e);
-        if (_hover != -1) { _hover = -1; Invalidate(); }
+        if (_hover != -1) { _hover = -1; _hoverHours = false; _tip.SetToolTip(this, null); Invalidate(); }
     }
 
     protected override void OnMouseDown(MouseEventArgs e)
@@ -496,6 +579,13 @@ public sealed class IssueTreeView : Control
         if (i < 0) return;
         var r = _rows[i];
         var rc = RectOf(r);
+        if (e.Button == MouseButtons.Left && OverHours(i, e.Location))
+        {
+            // el reloj no pliega ni elige: solo pide las horas (después de soltar el mouse sobre el árbol)
+            var scope = ScopeOf(r.Node);
+            BeginInvoke(() => HoursRequested?.Invoke(this, scope));
+            return;
+        }
         bool onChevron = r.Node.Children.Count > 0 && e.X < rc.X + 20;
         if (r.Node.IsGroup || (onChevron && e.Button == MouseButtons.Left))
         {
@@ -508,6 +598,9 @@ public sealed class IssueTreeView : Control
 
     /// <summary>Devuelve si un ticket está en mi lista local de seguidos (lo provee la ventana principal).</summary>
     public Func<int, bool>? IsFollowedLocally { get; set; }
+
+    /// <summary>Se tocó el reloj de arena de un nodo padre.</summary>
+    public event EventHandler<HoursScope>? HoursRequested;
 
     /// <summary>Pedido de seguir (true) o dejar de seguir (false) un ticket.</summary>
     public event EventHandler<(int Id, bool Follow)>? FollowRequested;
@@ -540,7 +633,7 @@ public sealed class IssueTreeView : Control
     {
         base.OnMouseDoubleClick(e);
         int i = HitRow(e.Location);
-        if (i < 0 || _rows[i].Node.IsGroup) return;
+        if (i < 0 || _rows[i].Node.IsGroup || OverHours(i, e.Location)) return;
         if (_rows[i].Node.Issue is { } issue) IssueActivated?.Invoke(this, issue);
     }
 
@@ -554,6 +647,7 @@ public sealed class IssueTreeView : Control
     {
         if (n.Issue == null) return;
         _selectedId = n.Issue.Id;
+        _selectedKey = n.Key;
         EnsureVisible();
         Invalidate();
         IssueSelected?.Invoke(this, n.Issue);
@@ -575,7 +669,7 @@ public sealed class IssueTreeView : Control
     {
         base.OnKeyDown(e);
         var issueRows = _rows.Where(r => !r.Node.IsGroup).ToList();
-        int idx = issueRows.FindIndex(r => r.Node.Issue?.Id == _selectedId);
+        int idx = issueRows.FindIndex(r => r.Node.Key == _selectedKey);
         switch (e.KeyCode)
         {
             case Keys.Down when idx < issueRows.Count - 1: Select(issueRows[idx + 1].Node); break;
