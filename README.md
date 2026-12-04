@@ -4,7 +4,11 @@ Aplicación de escritorio (C# Windows Forms, .NET 10) para seguir los tickets de
 
 ## Primeros pasos
 
-**Qué hace falta**
+**Descargar sin compilar**
+
+En [la última versión publicada](https://github.com/avendanio2000/gestor-redmine/releases/latest) está el ZIP para Windows 10 u 11 de 64 bits, que no requiere instalar .NET ni compilar: descomprimilo entero y abrí `RedmineGestor.exe` (las instrucciones van en `LEEME.txt`). La app no está firmada, así que Windows puede avisar que no la reconoce; si el antivirus o tu organización la bloquean, consultá con Sistemas. Después seguí en **Conectar tu cuenta**.
+
+**Qué hace falta para compilar**
 
 - Windows 10 u 11.
 - Visual Studio 2026 con la carga de trabajo ".NET desktop", o el SDK de .NET 10.
