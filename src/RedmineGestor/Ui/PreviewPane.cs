@@ -199,6 +199,11 @@ public sealed class PreviewPane : UserControl
         _byPages.Visible = false;
         _byPages.Click += async (_, _) => await TogglePagesAsync();
         _header.Buttons.Controls.Add(_byPages);
+        // "Abrir" con el mismo alto que los demás botones de la fila (solo el ancho sale del texto)
+        int openWidth = _open.PreferredSize.Width;
+        _open.AutoSize = false;
+        _open.Size = new Size(openWidth, Theme.S(21));
+        _open.Padding = Padding.Empty;
         _header.Buttons.Controls.Add(_open);
         PaintPagesButton();
         Controls.Add(_host);

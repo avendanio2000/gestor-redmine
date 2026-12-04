@@ -13,6 +13,7 @@ public sealed class TimeEntriesDialog : HoursDialog
 {
     private readonly IssueRepository _repo;
     private readonly Issue _issue;
+    private readonly string _redmineUrl;
     private readonly Dictionary<int, TimeRow> _rows = new();
     private readonly Canvas _header = new() { Dock = DockStyle.Top, Height = Theme.S(180), BackColor = Theme.Back };
     private readonly Canvas _detail = new()
@@ -39,6 +40,7 @@ public sealed class TimeEntriesDialog : HoursDialog
     {
         _repo = repo;
         _issue = issue;
+        _redmineUrl = redmineUrl;
 
         AddCommonData();
         Table.Columns.Add("Imputo", typeof(string));
@@ -226,17 +228,25 @@ public sealed class TimeEntriesDialog : HoursDialog
 
     // ── encabezado y detalle ───────────────────────────────────────────────
 
-    private void PaintHeader(object? sender, PaintEventArgs e)
-    {
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        var statusColor = Theme.StatusColor(_issue.StatusName);
-        PaintTitleCard(g, _header.Width, new[] { (_issue.TrackerName.ToUpperInvariant(), Theme.TrackerColor(_issue.TrackerName)), (_issue.StatusName, statusColor) },
-            $"#{_issue.Id} · {_issue.ProjectName}", _issue.Subject, statusColor);
+    private void PaintHeader(object? sender, PaintEventArgs e) => PaintSummary(e.Graphics, _header.Width);
 
+    protected override string RedmineUrl => _redmineUrl;
+
+    protected override string ExportName => $"Horas #{_issue.Id} {DateTime.Now:yyyy-MM-dd}";
+
+    protected override string ExportScope => _subtasks.Checked ? "incluye subtareas" : "";
+
+    protected override (object? Value, XlsxSheet.Style Style, string? Link) ExportCell(string column, DataRowView view, XlsxSheet.Style plain)
+        => column == "Actividad" && view["Actividad"] is string { Length: > 0 } activity
+            ? (activity, Badge(plain, Theme.GroupColor(activity)), null)
+            : base.ExportCell(column, view, plain);
+
+    protected override Summary Summarize()
+    {
+        var statusColor = Theme.StatusColor(_issue.StatusName);
         var pending = _count == null ? _unknown : null;
         double? balance = _estimated is { } est ? Math.Round(est - _total, 2) : null;
-        PaintTiles(g, _header.Width, new[]
+        var tiles = new[]
         {
             new Tile("IMPUTACIONES", pending ?? _count!.Value.ToString(),
                 pending == null && _people.Count > 0 ? $"{_people.Count} {(_people.Count == 1 ? "persona" : "personas")}" : "", Theme.AccentSoft),
@@ -245,8 +255,9 @@ public sealed class TimeEntriesDialog : HoursDialog
             new Tile("HORAS ESTIMADAS", _estimated is { } value ? Hours(value) : "-", _estimated == null ? "sin estimación" : "", Theme.Violet),
             new Tile(balance < 0 ? "EXCEDIDO EN" : "QUEDAN", pending ?? (balance is { } b ? Hours(Math.Abs(b)) : "-"), "",
                 balance < 0 ? Theme.Down : balance == null ? Theme.Gray : Theme.Up),
-        });
-        PaintPeople(g, _header.Width, _people);
+        };
+        return new Summary(new[] { (_issue.TrackerName.ToUpperInvariant(), Theme.TrackerColor(_issue.TrackerName)), (_issue.StatusName, statusColor) },
+            $"#{_issue.Id} · {_issue.ProjectName}", _issue.Subject, statusColor, tiles, _people);
     }
 
     private void PaintDetail(object? sender, PaintEventArgs e)

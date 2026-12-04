@@ -191,9 +191,6 @@ public sealed class MainForm : Form
         new ToolTip().SetToolTip(expand, "Expandir todo");
         new ToolTip().SetToolTip(collapse, "Contraer todo");
         _treeHeader.Buttons.Controls.AddRange(new Control[] { expand, collapse });
-        // el alto sale de los botones: con la pantalla escalada no entraban y se les comía el borde de abajo
-        _treeHeader.Height = Math.Max(_treeHeader.Height, expand.PreferredSize.Height + 10);
-
         var ro = new ToolStripLabel("SOLO LECTURA") { Alignment = ToolStripItemAlignment.Right, ForeColor = Theme.Up, Font = Theme.Caption, Margin = new Padding(8, 1, 0, 2) };
         _tools.Items.AddRange(new ToolStripItem[]
         {

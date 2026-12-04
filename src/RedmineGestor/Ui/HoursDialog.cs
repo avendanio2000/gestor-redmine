@@ -10,7 +10,7 @@ namespace RedmineGestor.Ui;
 /// Lo común a las ventanas de horas (las de un ticket y las de un nodo del árbol): la grilla con sus columnas de
 /// tiempo, el orden y la fila elegida que se conservan, el ancho de columnas y las piezas dibujadas del encabezado.
 /// </summary>
-public abstract class HoursDialog : Form
+public abstract partial class HoursDialog : Form
 {
     protected const TextFormatFlags Line = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.VerticalCenter;
     // dentro de las celdas el texto tiene que respetar el recorte cuando la grilla se desplaza de costado
@@ -32,6 +32,21 @@ public abstract class HoursDialog : Form
     /// <summary>Un indicador del encabezado; <paramref name="Bar"/> dibuja una barra de avance al pie.</summary>
     protected sealed record Tile(string Caption, string Value, string Sub, Color Color, double? Bar = null);
 
+    /// <summary>Lo que muestra el encabezado: se dibuja en la ventana y encabeza la planilla exportada.</summary>
+    protected sealed record Summary((string Text, Color Color)[] Badges, string About, string Title, Color Accent,
+        Tile[] Tiles, IReadOnlyList<(string Name, double Total)> People);
+
+    protected abstract Summary Summarize();
+
+    protected void PaintSummary(Graphics g, int width)
+    {
+        var s = Summarize();
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        PaintTitleCard(g, width, s.Badges, s.About, s.Title, s.Accent);
+        PaintTiles(g, width, s.Tiles);
+        PaintPeople(g, width, s.People);
+    }
+
     protected readonly AppConfig Cfg;
     protected readonly DataGridView Grid = DarkControls.Grid();
     protected readonly DataTable Table = new();
@@ -39,6 +54,7 @@ public abstract class HoursDialog : Form
     protected CancellationTokenSource? Cts;
 
     private readonly CheckBox _loadedColumn = Option("Cargado el");
+    private readonly Button _export = DarkControls.Button("Exportar a Excel");
 
     // barra de carga, abajo, a la izquierda del texto de estado; solo se ve mientras se lee
     private readonly LoadBar _loadBar = new() { Dock = DockStyle.Top, Surface = Theme.Back };
@@ -102,7 +118,9 @@ public abstract class HoursDialog : Form
         close.DialogResult = DialogResult.Cancel;
         CancelButton = close;
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Padding = new Padding(0, Theme.S(7), 0, 0) };
-        buttons.Controls.AddRange(actions.Append(close).ToArray<Control>());
+        _export.Enabled = false; // hasta que haya filas
+        _export.Click += (_, _) => Export();
+        buttons.Controls.AddRange(actions.Prepend(_export).Append(close).ToArray<Control>());
         var checks = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, Padding = new Padding(0, Theme.S(12), 0, 0) };
         checks.Controls.AddRange(options.Append(_loadedColumn).ToArray<Control>());
         var bar = new Panel { Dock = DockStyle.Bottom, Height = Theme.S(46), BackColor = Theme.Back, Padding = new Padding(Theme.S(14), 0, Theme.S(6), 0) };
@@ -136,11 +154,16 @@ public abstract class HoursDialog : Form
     {
         _loadBar.SetIndeterminate();
         _loadArea.Visible = true;
+        _export.Enabled = false; // mientras se lee, las filas pueden no ser las que se van a ver
     }
 
     protected void LoadStep(int done, int total) => _loadBar.SetProgress(done, total);
 
-    protected void HideLoadBar() => _loadArea.Visible = false;
+    protected void HideLoadBar()
+    {
+        _loadArea.Visible = false;
+        _export.Enabled = Table.Rows.Count > 0;
+    }
 
     // ── columnas ───────────────────────────────────────────────────────────
 
@@ -274,16 +297,47 @@ public abstract class HoursDialog : Form
         FitFlex();
     }
 
-    /// <summary>La columna de texto toma el ancho que queda libre.</summary>
+    /// <summary>La columna de texto toma el ancho que queda libre y se fijan las columnas que correspondan.</summary>
     protected void FitFlex()
     {
-        if (_flexSized || _fitting || !Grid.Columns.Contains(_flexColumn) || Grid.ClientSize.Width <= 0) return;
-        int others = Grid.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible && c.Name != _flexColumn).Sum(c => c.Width);
-        var bar = Grid.Controls.OfType<VScrollBar>().FirstOrDefault();
-        int room = Grid.ClientSize.Width - others - (bar is { Visible: true } ? bar.Width : 0) - 1;
+        if (_fitting || Grid.ClientSize.Width <= 0) return;
         _fitting = true;
-        Grid.Columns[_flexColumn]!.Width = Math.Max(Theme.S(_flexMin), room);
+        if (!_flexSized && Grid.Columns.Contains(_flexColumn))
+        {
+            var flex = Grid.Columns[_flexColumn]!;
+            int others = Grid.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible && c != flex).Sum(c => c.Width);
+            var bar = Grid.Controls.OfType<VScrollBar>().FirstOrDefault();
+            int room = Grid.ClientSize.Width - others - (bar is { Visible: true } ? bar.Width : 0) - 1;
+            // si además va siempre ajustada, no queda más angosta que su texto
+            int least = AlwaysFitted(flex.Name) ? ContentFit(flex) : Theme.S(_flexMin);
+            flex.Width = Math.Max(least, room);
+        }
+        FreezeColumns();
         _fitting = false;
+    }
+
+    /// <summary>Última columna que queda fija al desplazarse de costado, en la grilla y en Excel; vacío = ninguna.</summary>
+    protected virtual string FrozenThrough => "";
+
+    /// <summary>
+    /// Lo fijo no puede tapar la grilla (el resto quedaría inalcanzable): si no entra, la última columna fija se
+    /// recorta, y en una ventana muy angosta no se fija nada.
+    /// </summary>
+    private void FreezeColumns()
+    {
+        if (FrozenThrough.Length == 0 || !Grid.Columns.Contains(FrozenThrough)) return;
+        var column = Grid.Columns[FrozenThrough]!;
+        int before = Grid.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible && c.DisplayIndex < column.DisplayIndex).Sum(c => c.Width);
+        int most = Grid.ClientSize.Width - before - Theme.S(340); // lugar que queda para desplazar lo demás
+        if (most < Theme.S(160))
+        {
+            // una por una: soltar solo la primera deja fija a "Cargado el" si está oculta, y al mostrarla arrastra a las anteriores
+            foreach (DataGridViewColumn each in Grid.Columns)
+                if (each.Frozen) each.Frozen = false;
+            return;
+        }
+        if (column.Width > most) column.Width = most;
+        column.Frozen = true;
     }
 
     /// <summary>Doble clic en el borde de una columna: el ancho justo para su título y lo más largo que contiene.</summary>
@@ -296,12 +350,18 @@ public abstract class HoursDialog : Form
 
     private void SizeToContent(DataGridViewColumn column)
     {
-        int width = TextRenderer.MeasureText(column.HeaderText, Theme.Caption).Width + Theme.S(34);
-        foreach (DataGridViewRow row in Grid.Rows) width = Math.Max(width, ContentWidth(row, column.Name));
+        int width = ContentFit(column);
         _fitting = true;
         // las que van siempre ajustadas no tienen tope: tiene que entrar todo en un renglón
         column.Width = Math.Min(width, AlwaysFitted(column.Name) ? 30000 : Theme.S(900));
         _fitting = false;
+    }
+
+    private int ContentFit(DataGridViewColumn column)
+    {
+        int width = TextRenderer.MeasureText(column.HeaderText, Theme.Caption).Width + Theme.S(34);
+        foreach (DataGridViewRow row in Grid.Rows) width = Math.Max(width, ContentWidth(row, column.Name));
+        return width;
     }
 
     /// <summary>Columnas que se ajustan solas a su contenido cada vez que se cargan los datos (no se recuerda su ancho).</summary>

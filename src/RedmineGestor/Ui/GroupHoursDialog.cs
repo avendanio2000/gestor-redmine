@@ -25,6 +25,7 @@ public sealed class GroupHoursDialog : HoursDialog
     private string _unknown = "…";
     private double _total;
     private int _withHours;
+    private int _failed;
     private (TimeEntry Entry, int IssueId)? _last;
     private List<(string Name, double Total)> _people = new();
     private bool _opening;
@@ -158,7 +159,7 @@ public sealed class GroupHoursDialog : HoursDialog
         });
         _header.Invalidate();
 
-        int failed = tickets.Count(t => t.Failed);
+        int failed = _failed = tickets.Count(t => t.Failed);
         Status.ForeColor = failed > 0 ? Theme.Down : Theme.TextDim;
         if (failed > 0) Status.Text = $"No se pudieron leer las horas de {failed} de {tickets.Count} tickets.";
         else ShowLegend();
@@ -225,7 +226,10 @@ public sealed class GroupHoursDialog : HoursDialog
 
     protected override bool Paints(string column) => column is "Imputaron" or "Actividades" or "Ticket" || base.Paints(column);
 
-    protected override bool AlwaysFitted(string column) => column is "Imputaron" or "Actividades";
+    protected override bool AlwaysFitted(string column) => column is "Asunto" or "Imputaron" or "Actividades";
+
+    // al desplazarse de costado quedan a la vista la fecha, la hora, el día y el ticket
+    protected override string FrozenThrough => "Ticket";
 
     private static int ChipHeight => Theme.S(18);
 
@@ -312,27 +316,36 @@ public sealed class GroupHoursDialog : HoursDialog
 
     // ── encabezado ─────────────────────────────────────────────────────────
 
-    private void PaintHeader(object? sender, PaintEventArgs e)
+    private void PaintHeader(object? sender, PaintEventArgs e) => PaintSummary(e.Graphics, _header.Width);
+
+    protected override string RedmineUrl => _redmineUrl;
+
+    protected override string ExportName => $"Horas {_scope.Title} {DateTime.Now:yyyy-MM-dd}";
+
+    protected override string ExportScope => "fecha, hora y estado son de la última carga de cada ticket";
+
+    // el asunto tiene un tope más corto, para que no empuje demasiado lejos a las columnas que le siguen
+    protected override int ExportOneLine(string column) => column switch { "Asunto" => 85, "Imputaron" or "Actividades" => 150, _ => 0 };
+
+    protected override string ExportWarning
+        => _failed > 0 ? $"No se pudieron leer las horas de {_failed} de {_scope.Issues.Count} tickets: los totales están incompletos." : "";
+
+    protected override Summary Summarize()
     {
-        var g = e.Graphics;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
         int count = _scope.Issues.Count;
         var tickets = $"{count} {(count == 1 ? "ticket" : "tickets")}";
-        if (_scope.Parent is { } parent)
-            PaintTitleCard(g, _header.Width, new[] { (parent.TrackerName.ToUpperInvariant(), Theme.TrackerColor(parent.TrackerName)), (parent.StatusName, Theme.StatusColor(parent.StatusName)) },
-                $"{tickets} debajo de este nodo en el árbol", $"#{parent.Id} · {parent.Subject}", _scope.Accent);
-        else
-            PaintTitleCard(g, _header.Width, new[] { ("NODO DEL ÁRBOL", _scope.Accent) }, $"{tickets} en este nodo", _scope.Title, _scope.Accent);
-
         var pending = _ready ? null : _unknown;
         var loaded = _last is { } l ? l.Entry.CreatedOn.ToLocalTime() : (DateTime?)null;
-        PaintTiles(g, _header.Width, new[]
+        var tiles = new[]
         {
             new Tile("TICKETS", count.ToString(), pending == null ? $"{_withHours} con horas" : "", Theme.AccentSoft),
             new Tile("HORAS CARGADAS", pending ?? Hours(_total), "", Theme.Teal),
             new Tile("PARTICIPANTES", pending ?? _people.Count.ToString(), "", Theme.Violet),
             new Tile("ÚLTIMA CARGA", pending ?? loaded?.ToString("dd/MM/yyyy") ?? "-", loaded is { } at && _last is { } x ? $"{at:HH:mm} · #{x.IssueId}" : "", Theme.Up),
-        });
-        PaintPeople(g, _header.Width, _people);
+        };
+        return _scope.Parent is { } parent
+            ? new Summary(new[] { (parent.TrackerName.ToUpperInvariant(), Theme.TrackerColor(parent.TrackerName)), (parent.StatusName, Theme.StatusColor(parent.StatusName)) },
+                $"{tickets} debajo de este nodo en el árbol", $"#{parent.Id} · {parent.Subject}", _scope.Accent, tiles, _people)
+            : new Summary(new[] { ("NODO DEL ÁRBOL", _scope.Accent) }, $"{tickets} en este nodo", _scope.Title, _scope.Accent, tiles, _people);
     }
 }

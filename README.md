@@ -40,7 +40,7 @@ Las claves se guardan cifradas para tu usuario de Windows en `%APPDATA%\RedmineG
 |---|---|
 | Barra superior | Actualizar (F5), Árbol / Tablero (Ctrl+1 / Ctrl+2), alcance, agrupar, buscador (Ctrl+F, Esc o ✕ para vaciar, recientes), abrir en Redmine, configuración, **←** y **→** para ir al ticket visto antes o después (Alt+← y Alt+→) |
 | Izquierda | Árbol jerárquico de mis tickets abiertos, agrupable por proyecto, estado o tipo. Los padres que no están asignados a mí se muestran punteados como contexto. Los chips indican vencidos (rojo), los que vencen en 7 días (ámbar) y los dormidos (`zz`). |
-| Centro | Detalle: encabezado con botones **+ / −** para seguir o dejar de seguir y un reloj de arena que abre las **horas imputadas** (una fila por imputación, con acumulado y estado del ticket en ese momento; opcionalmente con las subtareas). Los nodos padres del árbol tienen el mismo reloj: muestra una fila por ticket con su total, la última carga, quiénes imputaron y las actividades, y con doble clic su detalle. En ambas ventanas la columna "Cargado el" es opcional y las columnas se redimensionan (doble clic en el borde para ajustar); los anchos y esa opción se recuerdan para cualquier ticket o nodo, salvo "Imputaron" y "Actividades", que se ajustan solas para quedar en un renglón. Debajo: los datos principales en tres tarjetas (estado, prioridad, asignado y autor · fechas y horas · % realizado y tiempo sin cambios), campos personalizados, descripción, subtareas, relaciones e histórico |
+| Centro | Detalle: encabezado con botones **+ / −** para seguir o dejar de seguir y un reloj de arena que abre las **horas imputadas** (una fila por imputación, con acumulado y estado del ticket en ese momento; opcionalmente con las subtareas). Los nodos padres del árbol tienen el mismo reloj: muestra una fila por ticket con su total, la última carga, quiénes imputaron y las actividades, y con doble clic su detalle. En ambas ventanas la columna "Cargado el" es opcional y las columnas se redimensionan (doble clic en el borde para ajustar); los anchos y esa opción se recuerdan para cualquier ticket o nodo, salvo "Asunto", "Imputaron" y "Actividades", que se ajustan solas para quedar en un renglón. En la ventana de un nodo, al desplazarse de costado quedan fijas las columnas hasta "Ticket", también en el Excel exportado. **Exportar a Excel** genera un `.xlsx` con el encabezado y las filas tal como se ven (mismas columnas y orden), con total, filtro y enlaces a los tickets; no necesita Excel para crearlo. Debajo: los datos principales en tres tarjetas (estado, prioridad, asignado y autor · fechas y horas · % realizado y tiempo sin cambios), campos personalizados, descripción, subtareas, relaciones e histórico |
 | Abajo | Adjuntos: abrir, guardar como y copiar a la carpeta de trabajo |
 | Derecha | Pestañas **Vista previa** del adjunto seleccionado, **Fuentes** (archivos que cambió el ticket) y **Trabajo**: carpeta local, bloque "Desarrollo" de las notas, GitLab (rama, MR, borrador, pipeline y Sonar) y ambientes |
 | Tablero | Indicadores clickeables y grilla ordenable con filtros de proyecto, estado, tipo, prioridad, vencimiento, antigüedad y dormidos |
@@ -160,6 +160,20 @@ Las claves nunca se guardan en `config.json` ni en el repo. Los adjuntos se desc
 ```powershell
 dotnet build RedmineGestor.slnx
 ```
+
+### Publicar una versión
+
+Al subir a GitHub una etiqueta `vX.Y.Z`, [GitHub Actions](.github/workflows/release.yml) compila la app, arma el ZIP para descargar y crea la release, con los mensajes de los commits desde la versión anterior como lista de cambios:
+
+```powershell
+git tag -a v0.3.0 -m "Gestor Redmine 0.3.0"
+```
+
+```powershell
+git push --follow-tags
+```
+
+El ZIP se arma con `distribucion\empaquetar.ps1`, que también se puede correr a mano con `pwsh distribucion\empaquetar.ps1 -Version 0.3.0` (deja el resultado en `artefactos\`).
 
 ## Sobre este proyecto
 

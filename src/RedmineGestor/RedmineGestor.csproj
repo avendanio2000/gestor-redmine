@@ -10,7 +10,7 @@
     <AssemblyName>RedmineGestor</AssemblyName>
     <RootNamespace>RedmineGestor</RootNamespace>
     <Product>Gestor Redmine</Product>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <!-- WFO5001: SetColorMode es experimental. WFO1000: no se usa el diseñador, los controles se arman por código -->
     <NoWarn>$(NoWarn);WFO5001;WFO1000</NoWarn>
   </PropertyGroup>

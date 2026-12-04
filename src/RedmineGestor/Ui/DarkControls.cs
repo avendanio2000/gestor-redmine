@@ -140,6 +140,21 @@ public sealed class SectionHeader : Panel
         BackColor = Theme.Panel;
         DoubleBuffered = true;
         Controls.Add(Buttons);
+        Buttons.ControlAdded += (_, _) => PerformLayout();
+    }
+
+    /// <summary>
+    /// El alto sale de lo que haya en la zona de botones: según la escala de la pantalla, los 32 píxeles no
+    /// alcanzan y se les comía el borde de abajo. Donde ya entraban, queda igual.
+    /// </summary>
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        int content = 0;
+        foreach (Control c in Buttons.Controls) // también los ocultos, para que el alto no cambie al aparecer
+            content = Math.Max(content, (c.AutoSize ? c.PreferredSize.Height : c.Height) + c.Margin.Vertical);
+        int height = Math.Max(32, Buttons.Padding.Top + content + 5);
+        if (Height != height) Height = height;
+        base.OnLayout(e);
     }
 
     public void SetTitle(string t)
