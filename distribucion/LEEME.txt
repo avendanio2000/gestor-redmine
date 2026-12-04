@@ -1,0 +1,33 @@
+GESTOR REDMINE {version} (Windows 64 bits)
+Para ver los tickets de Redmine y los fuentes de GitLab. Trabaja en solo lectura.
+
+QUÉ NECESITÁS
+- Windows 10 u 11 de 64 bits. No hay que instalar .NET ni compilar nada.
+- La VPN conectada.
+- Tu clave de Redmine: Mi cuenta -> "Clave de acceso de la API".
+- Opcional, para ver los fuentes: un token de GitLab con permiso read_api y ninguno más.
+
+CÓMO ABRIRLA
+1. Descomprimí el ZIP completo en una carpeta tuya (no la abras desde dentro del ZIP).
+2. Dejá todos los archivos juntos y abrí RedmineGestor.exe.
+3. La primera vez aparece "Conexiones y claves": pegá tu clave (y el token si tenés)
+   y usá "Probar conexión".
+
+SI WINDOWS O EL ANTIVIRUS AVISAN
+La app no está firmada digitalmente, así que Windows puede avisar que no la reconoce.
+Asegurate de haberla bajado de https://github.com/avendanio2000/gestor-redmine
+Si tu antivirus o tu organización la bloquean, no insistas: consultá con Sistemas.
+
+TUS DATOS
+No compartas tu clave ni tu token: cada persona carga los suyos y quedan cifrados
+para su usuario de Windows, en %APPDATA%\RedmineGestor.
+
+PARA ACTUALIZAR
+Cerrá la app y reemplazá la carpeta por la de la versión nueva. La configuración y las
+claves se conservan.
+
+OPCIONAL
+Word, Excel y PowerPoint permiten ver adjuntos por páginas; los resúmenes con IA usan
+Claude. Sin eso la app funciona igual.
+
+Código fuente, ayuda completa y licencia MIT: https://github.com/avendanio2000/gestor-redmine

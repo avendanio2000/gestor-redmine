@@ -1,0 +1,50 @@
+name: Publicar versión
+
+# Al subir una etiqueta vX.Y.Z: compila, arma el ZIP y crea la release con el adjunto.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # hacen falta las etiquetas anteriores para listar los cambios
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Armar el ZIP
+        shell: pwsh
+        run: ./distribucion/empaquetar.ps1 -Version $env:GITHUB_REF_NAME.Substring(1)
+
+      - name: Crear la release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $etiqueta = $env:GITHUB_REF_NAME
+          $version = $etiqueta.Substring(1)
+          $zip = "artefactos/GestorRedmine-$version-win-x64.zip"
+          $anterior = git describe --tags --abbrev=0 "$etiqueta^" 2>$null
+          $rango = if ($anterior) { "$anterior..$etiqueta" } else { $etiqueta }
+          $cambios = git log $rango --no-merges --pretty=format:'- %s'
+          @(
+            'Windows 10/11 de 64 bits. No requiere instalar .NET.'
+            'Descomprimir todo y abrir RedmineGestor.exe (ver LEEME.txt).'
+            'Necesita VPN y la clave de API de Redmine de cada persona.'
+            ''
+            '**Cambios**'
+            ''
+            $cambios
+            ''
+            "SHA256 del ZIP: $((Get-FileHash $zip -Algorithm SHA256).Hash)"
+          ) | Set-Content artefactos/notas.md -Encoding utf8
+          gh release create $etiqueta $zip --verify-tag --title "Gestor Redmine $version" --notes-file artefactos/notas.md
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo crear la release" }

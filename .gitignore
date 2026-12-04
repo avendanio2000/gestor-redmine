@@ -9,3 +9,6 @@ header.txt
 claves.dat
 # generado por el diseñador de Visual Studio, no se usa
 src/RedmineGestor/Ui/MainForm.resx
+
+# paquetes armados con distribucion/empaquetar.ps1
+artefactos/
