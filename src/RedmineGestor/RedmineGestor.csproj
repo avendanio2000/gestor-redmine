@@ -10,7 +10,8 @@
     <AssemblyName>RedmineGestor</AssemblyName>
     <RootNamespace>RedmineGestor</RootNamespace>
     <Product>Gestor Redmine</Product>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <!-- WFO5001: SetColorMode es experimental. WFO1000: no se usa el diseñador, los controles se arman por código -->
     <NoWarn>$(NoWarn);WFO5001;WFO1000</NoWarn>
   </PropertyGroup>
@@ -18,6 +19,11 @@
   <ItemGroup>
     <!-- accesibilidad de Windows (UIAutomation), para leer la selección dentro del visor de Word -->
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WPF" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- el mismo ícono del ejecutable, para la ventana y la barra de tareas (con todos sus tamaños) -->
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
   </ItemGroup>
 
   <ItemGroup>

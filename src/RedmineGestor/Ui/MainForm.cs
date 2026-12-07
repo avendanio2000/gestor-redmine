@@ -120,6 +120,8 @@ public sealed class MainForm : Form
         ApplyTreeColor();
 
         Text = "Gestor Redmine";
+        using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("app.ico")!)
+            Icon = new Icon(icon);
         StartPosition = FormStartPosition.CenterScreen;
         Size = new Size(1600, 960);
         MinimumSize = new Size(1100, 650);
@@ -498,6 +500,7 @@ public sealed class MainForm : Form
         }
         if (e.Cancel) return;
         SaveView();
+        Hide(); // cerrar Word tarda unos instantes: la ventana se va enseguida, sin dejar a la vista el panel vacío
         _preview.CloseWord();
     }
 
