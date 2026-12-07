@@ -220,6 +220,20 @@ public static class Theme
         return new SizeF(w, h);
     }
 
+    /// <summary>
+    /// "#123 · resto" en una tarjeta de título: el número con la misma letra que en el árbol y lo que sigue en chico,
+    /// los dos centrados en el alto del recuadro.
+    /// </summary>
+    public static void DrawTicketRef(Graphics g, string number, string rest, Rectangle area, Color ink, Color dim)
+    {
+        const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.VerticalCenter;
+        area.Height = Math.Max(area.Height, Bold.Height);
+        int width = TextRenderer.MeasureText(g, number, Bold, Size.Empty, flags).Width;
+        TextRenderer.DrawText(g, number, Bold, area, ink, flags | TextFormatFlags.EndEllipsis);
+        if (area.Width > width)
+            TextRenderer.DrawText(g, rest, Small, new Rectangle(area.X + width, area.Y, area.Width - width, area.Height), dim, flags | TextFormatFlags.EndEllipsis);
+    }
+
     /// <summary>Versión de un color de acento que se lee como texto: más clara en oscuro, más intensa en claro.</summary>
     public static Color Strong(Color c) => IsLight ? Mix(Color.Black, 45, c) : Mix(Color.White, 70, c);
 

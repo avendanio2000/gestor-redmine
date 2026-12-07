@@ -562,7 +562,16 @@ public abstract partial class HoursDialog : Form
         float x = card.X + Theme.S(12), y = card.Y + Theme.S(9);
         foreach (var (text, color) in badges)
             if (text.Length > 0) x += Theme.DrawBadge(g, text, Theme.Caption, color, x, y).Width + 6;
-        TextRenderer.DrawText(g, about, Theme.Small, new Rectangle((int)x + 4, (int)y, card.Right - (int)x - Theme.S(14), Theme.S(19)), dim, Line);
+        var line = new Rectangle((int)x + 4, (int)y, card.Right - (int)x - Theme.S(14), Theme.S(19));
+        // si empieza con el número del ticket, el número va destacado como en el árbol
+        int cut = about.StartsWith('#') ? about.IndexOf(" · ", StringComparison.Ordinal) : -1;
+        if (cut > 0)
+        {
+            line.X += Theme.S(3); // el margen que el texto común deja a la izquierda
+            line.Width -= Theme.S(3);
+            Theme.DrawTicketRef(g, about[..cut], about[cut..], line, ink, dim);
+        }
+        else TextRenderer.DrawText(g, about, Theme.Small, line, dim, Line);
         TextRenderer.DrawText(g, title, Theme.Title, new Rectangle(card.X + Theme.S(9), card.Y + Theme.S(33), card.Width - Theme.S(18), Theme.S(28)), ink, Line);
     }
 

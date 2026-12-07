@@ -452,7 +452,7 @@ public sealed partial class IssueDetailView : Control
             var (label, color) = IssueTreeView.FollowBadge(issue.Follow);
             bx += Theme.DrawBadge(g, label, Theme.Caption, color, bx, y).Width + 6;
         }
-        TextRenderer.DrawText(g, $"#{issue.Id} · {issue.ProjectName}", Theme.Small, new Rectangle((int)bx + 4, y, r.Right - (int)bx - 120, 18), dim, One);
+        Theme.DrawTicketRef(g, $"#{issue.Id}", $" · {issue.ProjectName}", new Rectangle((int)bx + 4, y, r.Right - (int)bx - 120, 18), ink, dim);
 
         // enlace "Abrir en Redmine"
         const string open = "Abrir en Redmine ↗";
