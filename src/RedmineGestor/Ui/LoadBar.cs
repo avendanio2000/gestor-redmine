@@ -1,8 +1,8 @@
 namespace RedmineGestor.Ui;
 
 /// <summary>
-/// Barrita de carga (barra de estado y ventanas de horas), en los colores del tema: con avance cuando se conoce el total y con un
-/// segmento en movimiento cuando no. (La nativa se ve blanca en modo oscuro.)
+/// Barrita de carga (barra de estado, ventanas de horas y esperas de la vista previa), en los colores del tema: con
+/// avance cuando se conoce el total y con un segmento en movimiento cuando no. (La nativa se ve blanca en modo oscuro.)
 /// </summary>
 public sealed class LoadBar : Control
 {
@@ -12,6 +12,12 @@ public sealed class LoadBar : Control
 
     /// <summary>Color de lo que la rodea (la barra de estado, salvo que se diga otro).</summary>
     public Color Surface { get; init; } = Theme.Panel;
+
+    /// <summary>
+    /// Grosor fijo, en píxeles a 96 DPI y según la pantalla donde esté (0 = todo el alto del control). Así no engorda
+    /// si Windows o el cambio de monitor le agrandan el control.
+    /// </summary>
+    public int Thickness { get; init; }
 
     public LoadBar()
     {
@@ -36,9 +42,29 @@ public sealed class LoadBar : Control
         Invalidate();
     }
 
+    /// <summary>Dónde va la barrita cuando acompaña a un mensaje centrado en esa área: justo debajo.</summary>
+    public static Rectangle Under(Rectangle area, string message, int dpi)
+    {
+        int Px(int logical) => logical * dpi / 96; // la pantalla donde se ve, que puede no ser la del arranque
+        int width = Math.Min(Px(170), area.Width), height = Px(WaitThickness);
+        int text = TextRenderer.MeasureText(message, Theme.UiFont, new Size(Math.Max(1, area.Width - 32), int.MaxValue), TextFormatFlags.WordBreak).Height;
+        text = (int)(text * dpi / (96 * Theme.Scale));
+        return new Rectangle(area.X + (area.Width - width) / 2, area.Y + (area.Height + text) / 2 + Px(10), width, height);
+    }
+
+    /// <summary>Grosor de las barritas de espera de la vista previa.</summary>
+    public const int WaitThickness = 10;
+
     protected override void OnVisibleChanged(EventArgs e)
     {
         base.OnVisibleChanged(e);
+        _timer.Enabled = Visible;
+    }
+
+    // la que nace a la vista (junto a un mensaje de espera) también tiene que empezar a moverse
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
         _timer.Enabled = Visible;
     }
 
@@ -47,7 +73,8 @@ public sealed class LoadBar : Control
         var g = e.Graphics;
         g.Clear(Surface);
         g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        var track = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        int height = Thickness > 0 ? Math.Min(Height, Thickness * DeviceDpi / 96) : Height;
+        var track = new RectangleF(0.5f, 0.5f, Width - 1.5f, height - 1.5f);
         Theme.FillRound(g, track, 4, Theme.Control, Theme.Border);
         float x, w;
         if (_ratio >= 0) { x = track.X; w = track.Width * _ratio; }

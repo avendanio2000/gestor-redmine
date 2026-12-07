@@ -249,7 +249,7 @@ public sealed class PreviewPane : UserControl
         int version = ++_version;
         try
         {
-            ShowMessage("Cargando vista previa…");
+            ShowMessage("Cargando vista previa…", busy: true);
             var path = await _cache.GetAsync(_issueId, a);
             if (version != _version || IsDisposed) return;
             _host.Update();
@@ -291,8 +291,10 @@ public sealed class PreviewPane : UserControl
         _opening = true;
         try
         {
+            // abrir Word traba la ventana: la barrita va aparte para que se siga moviendo
+            using var wait = new FloatingLoadBar(LoadBar.Under(_host.RectangleToScreen(_host.ClientRectangle), WordView.OpeningText, _host.DeviceDpi), _wordView.BackColor);
             // una copia propia en la carpeta temporal: ni la que usa la app ni la que se entrega con "Abrir"
-            _wordView.Open(AttachmentCache.CopyForOpening(path, Path.Combine(Path.GetTempPath(), "RedmineGestor-vista")));
+            _wordView.Open(AttachmentCache.CopyForOpening(path, Path.Combine(Path.GetTempPath(), "RedmineGestor-vista")), wait.Dispose);
             _previous.Visible = _following.Visible = _enlarge.Visible = true;
             OrderHeader();
         }
@@ -319,7 +321,7 @@ public sealed class PreviewPane : UserControl
         if (!_converted.TryGetValue(attachmentId, out var pdf) || !File.Exists(pdf))
         {
             var extension = Path.GetExtension(path);
-            ShowMessage($"Preparando las páginas con {OfficeExport.Program(extension)}…");
+            ShowMessage($"Preparando las páginas con {OfficeExport.Program(extension)}…", busy: true);
             var copy = AttachmentCache.CopyForOpening(path, Path.Combine(Path.GetTempPath(), "RedmineGestor-vista"));
             pdf = Path.Combine(Path.GetDirectoryName(copy)!, $"{Path.GetFileNameWithoutExtension(copy)}-{attachmentId}-{Environment.TickCount64}.pdf");
             await OfficeExport.ToPdfAsync(copy, pdf);
@@ -357,7 +359,7 @@ public sealed class PreviewPane : UserControl
         if (!_cfg.WordByPages && _wordView != null)
         {
             // antes de usar el visor continuo, el Word propio tiene que haberse cerrado del todo
-            ShowMessage("Cerrando Word…");
+            ShowMessage("Cerrando Word…", busy: true);
             _opening = true;
             try { await _wordView.ShutdownAsync(); }
             finally { _opening = false; }
@@ -709,7 +711,7 @@ public sealed class PreviewPane : UserControl
         if (_shell != null && _shellSurface != null) _shell.Resize(_shellSurface.ClientRectangle);
     }
 
-    private void ShowMessage(string message, Button? button = null)
+    private void ShowMessage(string message, Button? button = null, bool busy = false)
     {
         Unload();
         var label = new Label
@@ -718,6 +720,14 @@ public sealed class PreviewPane : UserControl
             ForeColor = Theme.TextDim, Font = Theme.UiFont, Padding = new Padding(16),
         };
         _host.Controls.Add(label);
+        if (busy)
+        {
+            // mientras se espera, una barrita en movimiento debajo del mensaje
+            var wait = new LoadBar { Surface = _host.BackColor, Thickness = LoadBar.WaitThickness };
+            label.Controls.Add(wait);
+            label.Resize += (_, _) => wait.Bounds = LoadBar.Under(label.ClientRectangle, message, label.DeviceDpi);
+            wait.Bounds = LoadBar.Under(label.ClientRectangle, message, label.DeviceDpi);
+        }
         if (button == null) return;
         var bar = new FlowLayoutPanel { Dock = DockStyle.Bottom, AutoSize = true, Padding = new Padding(16) };
         bar.Controls.Add(button);

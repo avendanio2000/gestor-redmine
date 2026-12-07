@@ -38,6 +38,9 @@ internal sealed class WordView : Control
 
     // lectura en voz alta: desde dónde se busca la próxima palabra y la marca que se dibuja encima
     private int _cursor;
+    private int _end;           // final del documento
+    private string _span = "";  // texto del tramo que se está leyendo, un carácter por posición del documento
+    private int _spanStart;
     private MarkOverlay? _overlay;
     private bool _marking;
     private int _page = 1;
@@ -49,6 +52,7 @@ internal sealed class WordView : Control
     private bool _homeFitted;
     private int _shownAt = -1; // desplazamiento en que quedó la última página pedida
     private int _total;        // páginas del documento (contarlas hace trabajar a Word: una sola vez)
+    private bool _opening;     // recién ahí se muestra el "Abriendo con Word…"
 
     private Control Surface => _lent ?? this;
 
@@ -62,10 +66,18 @@ internal sealed class WordView : Control
     /// <summary>true si hay un documento a la vista (y Word sigue vivo).</summary>
     public bool HasDocument => _document != null && _window != IntPtr.Zero && IsWindow(_window);
 
-    /// <summary>Muestra el documento. Bloquea mientras Word lo abre (la primera vez incluye arrancarlo).</summary>
-    public void Open(string copy)
+    /// <summary>Lo que se lee en el panel mientras Word abre el documento.</summary>
+    public const string OpeningText = "Abriendo con Word…";
+
+    /// <summary>
+    /// Muestra el documento. Bloquea mientras Word lo abre (la primera vez incluye arrancarlo);
+    /// <paramref name="onScreen"/> avisa cuando su ventana ya está a la vista.
+    /// </summary>
+    public void Open(string copy, Action? onScreen = null)
     {
         CloseDocument();
+        _opening = true;
+        Invalidate();
         Update(); // deja a la vista el "Abriendo con Word…"
         using var splash = new CancellationTokenSource();
         EnsureWord(splash.Token);
@@ -101,6 +113,8 @@ internal sealed class WordView : Control
         word.Visible = true;
         ShowWindow(_window, 5);
         splash.Cancel();
+        _opening = false; // desde acá, lo que se vea detrás de Word (al ocultarlo o cerrarlo) queda liso
+        onScreen?.Invoke();
         view.View.Type = PrintView;
         Fit();
         view.View.Zoom.PageFit = BestFit;
@@ -441,8 +455,8 @@ internal sealed class WordView : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(BackColor);
-        if (_lent != null) return; // prestado a la ventana de lectura (en su lugar se ve una foto)
-        TextRenderer.DrawText(e.Graphics, "Abriendo con Word…", Theme.UiFont, ClientRectangle, Theme.TextDim,
+        if (_lent != null || !_opening) return; // prestado a la ventana de lectura (en su lugar se ve una foto)
+        TextRenderer.DrawText(e.Graphics, OpeningText, Theme.UiFont, ClientRectangle, Theme.TextDim,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 
@@ -465,6 +479,8 @@ internal sealed class WordView : Control
             text = (string?)_document.Range(_cursor, _document.Content.End).Text ?? "";
             what = page > 1 ? $"desde la página {page}" : "el documento";
         }
+        _end = (int)_document.Content.End;
+        _span = "";
         // marcas internas de Word: fin de celda (\a), saltos de línea (\v) y de página (\f)
         text = text.Replace("\r\a", "\n").Replace('\a', ' ').Replace('\r', '\n').Replace('\v', '\n').Replace('\f', '\n');
         // Word entrega cada imagen como una "/" suelta: no se lee
@@ -489,15 +505,12 @@ internal sealed class WordView : Control
         _marking = true;
         try
         {
-            _word!.DisplayAlerts = NoAlerts;
-            dynamic range = _document!.Range(_cursor, _document.Content.End);
-            dynamic find = range.Find;
-            find.ClearFormatting();
-            if (!(bool)find.Execute(word.Replace("^", "^^"), true, false, false, false, false, true, StopAtEnd)) return;
+            dynamic? range = Locate(word);
+            if (range is null) return;
             _cursor = range.End;
             if (!Surface.Visible) { Unmark(); return; }
 
-            dynamic window = _document.ActiveWindow;
+            dynamic window = _document!.ActiveWindow;
             // desplazar solo si quedó fuera de la vista, para que la página no se mueva con cada palabra
             Rectangle at = ScreenRect(window, range);
             var view = Surface.RectangleToScreen(Surface.ClientRectangle);
@@ -515,10 +528,61 @@ internal sealed class WordView : Control
         {
             // Word no dio la posición: la lectura sigue igual
         }
-        finally
+        finally { _marking = false; }
+    }
+
+    /// <summary>
+    /// La próxima aparición de esa palabra. Se calcula sobre el texto de un tramo del documento en vez de usar el
+    /// buscador de Word, que en cada búsqueda pone un instante el puntero de espera. El buscador queda para cuando no
+    /// se puede calcular (campos, o la palabra está más lejos).
+    /// </summary>
+    private dynamic? Locate(string word)
+    {
+        int at = IndexInSpan(word);
+        if (at < 0)
         {
-            _marking = false;
-            if (_word != null) _word.DisplayAlerts = AllAlerts;
+            LoadSpan();
+            at = IndexInSpan(word);
+        }
+        if (at >= 0)
+        {
+            dynamic direct = _document!.Range(at, at + word.Length);
+            if ((string?)direct.Text == word) return direct;
+        }
+
+        dynamic range = _document!.Range(_cursor, _end);
+        dynamic find = range.Find;
+        bool found = false;
+        Quietly(() =>
+        {
+            find.ClearFormatting();
+            found = (bool)find.Execute(word.Replace("^", "^^"), true, false, false, false, false, true, StopAtEnd);
+        });
+        _span = "";
+        return found ? range : null;
+    }
+
+    private int IndexInSpan(string word)
+    {
+        int from = _cursor - _spanStart;
+        if (from < 0 || from >= _span.Length) return -1;
+        int index = _span.IndexOf(word, from, StringComparison.Ordinal);
+        return index < 0 ? -1 : _spanStart + index;
+    }
+
+    // el tramo solo sirve si cada carácter de su texto es una posición del documento
+    private void LoadSpan()
+    {
+        _span = "";
+        _spanStart = _cursor;
+        foreach (int size in new[] { 1500, 300, 60 })
+        {
+            int stop = Math.Min(_cursor + size, _end);
+            if (stop <= _cursor) return;
+            string text = ((string?)_document!.Range(_cursor, stop).Text ?? "").Replace("\r\a", "\a"); // el fin de celda ocupa una
+            if (text.Length != stop - _cursor) continue; // hay algo oculto en el medio: se prueba con menos
+            _span = text;
+            return;
         }
     }
 
