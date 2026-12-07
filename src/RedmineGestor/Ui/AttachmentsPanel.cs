@@ -46,12 +46,20 @@ public sealed class AttachmentsPanel : UserControl
         _cfg = cfg;
         BackColor = Theme.Back;
         _grid.Columns.AddRange(
-            DarkControls.Col("NOMBRE", nameof(Row.Nombre), 260, fill: true),
+            DarkControls.Col("NOMBRE", nameof(Row.Nombre), 260),
             DarkControls.Col("TIPO", nameof(Row.Tipo), 60),
             DarkControls.Col("TAMAÑO", nameof(Row.Tamano), 80, align: DataGridViewContentAlignment.MiddleRight),
             DarkControls.Col("AUTOR", nameof(Row.Autor), 160),
             DarkControls.Col("FECHA", nameof(Row.Fecha), 120),
             DarkControls.Col("DESCRIPCIÓN", nameof(Row.Descripcion), 160));
+        // anchos: se cambian arrastrando el borde (o con doble clic en él) y se recuerdan
+        if (_cfg.GridColumnWidths.GetValueOrDefault(ColumnsKey) is { } saved)
+            foreach (DataGridViewColumn column in _grid.Columns)
+                if (saved.TryGetValue(column.Name, out int width)) column.Width = Theme.S(Math.Clamp(width, 20, 2000));
+        _grid.ColumnWidthChanged += (_, e) => RememberWidth(e.Column);
+        _grid.SizeChanged += (_, _) => FitName();
+        _grid.DataBindingComplete += (_, _) => { if (IsHandleCreated) BeginInvoke(FitName); };
+
         _grid.CellDoubleClick += async (_, e) => { if (e.RowIndex >= 0) await OpenAsync(); };
         _grid.CellClick += (_, e) => { if (e.RowIndex >= 0) AttachmentClicked?.Invoke(this, EventArgs.Empty); };
         _grid.SelectionChanged += (_, _) => RaiseSelected();
@@ -68,6 +76,32 @@ public sealed class AttachmentsPanel : UserControl
 
         Controls.Add(_grid);
         Controls.Add(_header);
+    }
+
+    private const string ColumnsKey = "adjuntos";
+    private bool _fitting;
+
+    /// <summary>Mientras no se le haya puesto un ancho a mano, el nombre ocupa el lugar que dejan las demás.</summary>
+    private void FitName()
+    {
+        if (_fitting || _grid.ClientSize.Width <= 0 || _cfg.GridColumnWidths.GetValueOrDefault(ColumnsKey)?.ContainsKey(nameof(Row.Nombre)) == true) return;
+        var name = _grid.Columns[nameof(Row.Nombre)]!;
+        int others = _grid.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible && c != name).Sum(c => c.Width);
+        var bar = _grid.Controls.OfType<VScrollBar>().FirstOrDefault();
+        int room = _grid.ClientSize.Width - others - (bar is { Visible: true } ? bar.Width : 0) - 1;
+        _fitting = true;
+        name.Width = Math.Max(Theme.S(120), room);
+        _fitting = false;
+    }
+
+    private void RememberWidth(DataGridViewColumn column)
+    {
+        // solo cuenta lo que se cambia con el mouse encima: no los ajustes propios ni los de Windows al cambiar de pantalla
+        if (_fitting || !IsHandleCreated || !ClientRectangle.Contains(PointToClient(Cursor.Position))) return;
+        if (_cfg.GridColumnWidths.GetValueOrDefault(ColumnsKey) is not { } saved) _cfg.GridColumnWidths[ColumnsKey] = saved = new();
+        saved[column.Name] = (int)Math.Round(column.Width / Theme.Scale);
+        _cfg.Save();
+        BeginInvoke(FitName);
     }
 
     public void SetIssue(Issue? issue)
