@@ -166,7 +166,7 @@ public abstract partial class HoursDialog
                 return ($"#{id}", plain with { Ink = PaperLink, Bold = true }, $"{RedmineUrl}/issues/{id}");
             case "Horas" when value is double:
                 return (value, plain with { Fill = Tint(PaperBlue, 34), Bold = true, Align = Align.Center }, null);
-            case "Estado" when value is string { Length: > 0 } status:
+            case "Estado" or "EstadoActual" when value is string { Length: > 0 } status:
                 return (value, Badge(plain, Theme.StatusColor(status)), null);
             case "Asunto" or "Descripcion" or "Imputaron" or "Actividades":
                 return (value, plain with { Wrap = true }, null);

@@ -65,7 +65,10 @@ public sealed class TimeEntriesDialog : HoursDialog
         var open = DarkControls.Button("Abrir en Redmine ↗");
         open.Click += (_, _) => DarkControls.Shell($"{redmineUrl}/time_entries?set_filter=1&issue_id={(_subtasks.Checked ? "~" : "")}{_issue.Id}");
         _subtasks.CheckedChanged += async (_, _) => await LoadAsync();
-        Compose(_header, _detail, new[] { _subtasks }, new[] { open });
+        var board = DarkControls.Button("Tablero de estados");
+        board.Click += (_, _) => OpenBoard();
+        new ToolTip().SetToolTip(board, "Los estados por los que pasó el ticket, como un tablero scrum");
+        Compose(_header, _detail, new[] { _subtasks }, new[] { board, open });
     }
 
     protected override async Task LoadAsync()
@@ -135,6 +138,7 @@ public sealed class TimeEntriesDialog : HoursDialog
                 row["Horas"] = e.Hours;
                 row["Acumuladas"] = r.Accumulated;
                 row["Estado"] = r.Status;
+                row["EstadoActual"] = r.CurrentStatus;
                 Table.Rows.Add(row);
             }
         });
@@ -156,6 +160,16 @@ public sealed class TimeEntriesDialog : HoursDialog
     protected override void OnLoadedColumnChanged()
     {
         if (_rows.Count > 0) ShowLegend();
+    }
+
+    /// <summary>Tablero de estados del ticket (y de las subtareas con horas, si están incluidas).</summary>
+    private void OpenBoard()
+    {
+        var byTicket = _rows.Values.GroupBy(r => r.IssueId).ToDictionary(g => g.Key, g => g.Select(r => r.Entry).ToList());
+        if (!byTicket.ContainsKey(_issue.Id)) byTicket[_issue.Id] = new List<TimeEntry>();
+        using var dialog = new HoursBoardDialog(_repo, Cfg, $"#{_issue.Id} {_issue.Subject}",
+            _subtasks.Checked ? "ticket y subtareas con horas" : "ticket", byTicket.Select(t => (t.Key, t.Value)));
+        dialog.ShowDialog(this);
     }
 
     private TimeRow? SelectedTimeRow() => ChosenId is int id && _rows.TryGetValue(id, out var r) ? r : null;

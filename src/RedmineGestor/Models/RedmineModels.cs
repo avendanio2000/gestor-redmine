@@ -130,6 +130,9 @@ public sealed class Issue
     public List<ChildRef>? Children { get; set; }
     public List<Relation>? Relations { get; set; }
 
+    /// <summary>Estados a los que puede pasar según el flujo de trabajo (solo con include=allowed_statuses, Redmine 5 o más).</summary>
+    public List<NamedRef>? AllowedStatuses { get; set; }
+
     /// <summary>true si el ticket no está asignado a mí y solo se trajo como padre (contexto del árbol).</summary>
     [JsonIgnore] public bool IsContext { get; set; }
 
@@ -210,6 +213,7 @@ public sealed class IssueResponse { public Issue Issue { get; set; } = new(); }
 public sealed class TimeEntryListResponse { public List<TimeEntry> TimeEntries { get; set; } = new(); public int TotalCount { get; set; } }
 public sealed class StatusListResponse { public List<IssueStatus> IssueStatuses { get; set; } = new(); }
 public sealed class TrackerListResponse { public List<NamedRef> Trackers { get; set; } = new(); }
+public sealed class ActivityListResponse { public List<NamedRef> TimeEntryActivities { get; set; } = new(); }
 public sealed class PriorityListResponse { public List<NamedRef> IssuePriorities { get; set; } = new(); }
 public sealed class MembershipListResponse { public List<Membership> Memberships { get; set; } = new(); public int TotalCount { get; set; } }
 public sealed class CurrentUserResponse { public CurrentUser User { get; set; } = new(); }

@@ -3,7 +3,7 @@ using RedmineGestor.Models;
 namespace RedmineGestor.Services;
 
 /// <summary>Una imputación de horas con lo que se puede reconstruir del momento en que se cargó.</summary>
-public sealed record TimeRow(TimeEntry Entry, int IssueId, string Subject, double Accumulated, string Status, string Assignee, string Note);
+public sealed record TimeRow(TimeEntry Entry, int IssueId, string Subject, double Accumulated, string Status, string Assignee, string Note, string CurrentStatus);
 
 /// <summary>Las horas de un ticket para la vista agrupada, con el estado que tenía en la última carga.</summary>
 /// <param name="Failed">No se pudieron leer sus horas.</param>
@@ -25,17 +25,18 @@ public static class TimeSheet
         {
             total += e.Hours;
             int issueId = e.Issue?.Id ?? 0;
-            string subject = "", status = "", assignee = "", note = "";
+            string subject = "", status = "", assignee = "", note = "", current = "";
             if (issues.TryGetValue(issueId, out var issue))
             {
                 var moment = e.CreatedOn + SameSave;
                 subject = issue.Subject;
+                current = issue.Status?.Name ?? "";
                 status = statusName(ValueAt(issue, "status_id", moment, issue.Status?.Id));
                 var who = ValueAt(issue, "assigned_to_id", moment, issue.AssignedTo?.Id);
                 assignee = string.IsNullOrEmpty(who) ? "sin asignar" : userName(who);
                 note = NoteSavedWith(issue, e);
             }
-            rows.Add(new TimeRow(e, issueId, subject, Math.Round(total, 2), status, assignee, note));
+            rows.Add(new TimeRow(e, issueId, subject, Math.Round(total, 2), status, assignee, note, current));
         }
         return rows;
     }

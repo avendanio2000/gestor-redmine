@@ -1,6 +1,6 @@
 # Gestor Redmine
 
-Aplicación de escritorio (C# Windows Forms, .NET 10) para seguir los tickets de Redmine y los fuentes relacionados en GitLab. Trabaja en **solo lectura** sobre Redmine y GitLab: los clientes solo hacen `GET`.
+Aplicación de escritorio (C# Windows Forms, .NET 10) para seguir los tickets de Redmine y los fuentes relacionados en GitLab. Trabaja en **solo lectura** sobre Redmine y GitLab, con una única excepción: el botón del lápiz de la tarjeta del ticket abre una ventana para editar estado, prioridad, asignado, fechas, horas estimadas y % realizado (`PUT /issues/{id}.json`) y para imputar horas con los mismos campos del formulario "Tiempo dedicado" (`POST /time_entries.json`). Muestra lo que se va a enviar, pide confirmación y recién entonces escribe en Redmine; si el ticket cambió mientras tanto, no pisa nada. Las demás consultas son solo `GET`.
 
 ## Primeros pasos
 

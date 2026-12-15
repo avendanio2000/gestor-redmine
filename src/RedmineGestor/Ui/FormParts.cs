@@ -73,15 +73,17 @@ internal sealed class FieldBox : Panel
         AccessibleName = "Limpiar",
     };
     private readonly bool _secret;
+    private readonly bool _multiline;
 
     public TextBox Input { get; } = new() { BorderStyle = BorderStyle.None, BackColor = Theme.Panel, ForeColor = Theme.TextMain, Font = Theme.UiFont };
 
     /// <summary>Clic en la ✕.</summary>
     public event EventHandler? Cleared;
 
-    public FieldBox(bool secret = false)
+    public FieldBox(bool secret = false, bool multiline = false)
     {
         _secret = secret;
+        _multiline = multiline;
         DoubleBuffered = true;
         ResizeRedraw = true;
         BackColor = Theme.Panel;
@@ -89,6 +91,13 @@ internal sealed class FieldBox : Panel
         Margin = new Padding(0, Theme.S(2), 0, Theme.S(2));
         Cursor = Cursors.IBeam;
         Input.UseSystemPasswordChar = secret;
+        if (multiline)
+        {
+            Input.Multiline = true;
+            Input.AcceptsReturn = true;
+            Input.ScrollBars = ScrollBars.Vertical;
+            Cursor = Cursors.IBeam;
+        }
         _clear.FlatAppearance.BorderSize = 0;
         _clear.Size = new Size(Theme.S(24), Theme.S(21));
         _clear.Click += (_, _) => Cleared?.Invoke(this, EventArgs.Empty);
@@ -117,6 +126,12 @@ internal sealed class FieldBox : Panel
 
     private void Place()
     {
+        if (_multiline)
+        {
+            Input.Location = new Point(Theme.S(10), Theme.S(6));
+            Input.Size = new Size(Math.Max(1, Width - Theme.S(20)), Math.Max(1, Height - Theme.S(12)));
+            return;
+        }
         int right = _secret ? Theme.S(32) : Theme.S(10);
         Input.Width = Math.Max(1, Width - Theme.S(10) - right);
         Input.Location = new Point(Theme.S(10), Math.Max(1, (Height - Input.PreferredHeight) / 2));

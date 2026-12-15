@@ -7,7 +7,7 @@ namespace RedmineGestor.Ui;
 
 /// <summary>
 /// Ventana principal. Izquierda: árbol de tickets. Centro: detalle y, abajo, adjuntos. Derecha: panel de trabajo y
-/// vista previa. La pestaña Tablero reemplaza la vista de árbol por la grilla general con filtros. Todo en solo lectura.
+/// vista previa. La pestaña Tablero reemplaza la vista de árbol por la grilla general con filtros. Solo lectura, salvo la edición confirmada de campos del ticket.
 /// </summary>
 public sealed class MainForm : Form
 {
@@ -193,7 +193,11 @@ public sealed class MainForm : Form
         new ToolTip().SetToolTip(expand, "Expandir todo");
         new ToolTip().SetToolTip(collapse, "Contraer todo");
         _treeHeader.Buttons.Controls.AddRange(new Control[] { expand, collapse });
-        var ro = new ToolStripLabel("SOLO LECTURA") { Alignment = ToolStripItemAlignment.Right, ForeColor = Theme.Up, Font = Theme.Caption, Margin = new Padding(8, 1, 0, 2) };
+        var ro = new ToolStripLabel("LECTURA")
+        {
+            Alignment = ToolStripItemAlignment.Right, ForeColor = Theme.Up, Font = Theme.Caption, Margin = new Padding(8, 1, 0, 2),
+            ToolTipText = "La app solo lee de Redmine y GitLab. La única escritura es el lápiz de la tarjeta del ticket, y pide confirmación antes de enviar.",
+        };
         _tools.Items.AddRange(new ToolStripItem[]
         {
             title, _btnRefresh, new ToolStripSeparator(), _btnTree, _btnBoard, new ToolStripSeparator(),
@@ -277,6 +281,7 @@ public sealed class MainForm : Form
         _detail.OpenInBrowser += (_, issue) => DarkControls.Shell(_client.IssueUrl(issue.Id));
         _detail.FollowRequested += async (_, req) => await SetFollowedAsync(new[] { req.Id }, req.Follow);
         _detail.TimeRequested += (_, issue) => ShowTimeEntries(issue);
+        _detail.EditRequested += async (_, issue) => await EditIssueAsync(issue);
         _detail.ColorsChanged += (_, _) => ApplyTreeColor();
         _board.IssueChosen += async (_, id) => { _userChose = true; ShowBoard(false); await GoToIssueAsync(id); };
         _attachments.Status += (_, s) => SetStatus(s);
@@ -321,6 +326,14 @@ public sealed class MainForm : Form
         _summarySplit.OnUserMove(() => { _cfg.SummaryHeight = _summarySplit.Panel2.Height; _cfg.Save(); });
 
         _tree.IsFollowedLocally = _repo.IsFollowedLocally;
+        _tree.IsHighlighted = _cfg.HighlightedIssues.Contains;
+        _tree.HighlightRequested += (_, req) =>
+        {
+            if (!req.On) _cfg.HighlightedIssues.Remove(req.Id);
+            else if (!_cfg.HighlightedIssues.Contains(req.Id)) _cfg.HighlightedIssues.Add(req.Id);
+            _cfg.Save();
+            _tree.Invalidate();
+        };
         _tree.HoursRequested += (_, scope) => ShowNodeHours(scope);
         _tree.FollowRequested += async (_, req) => await SetFollowedAsync(new[] { req.Id }, req.Follow);
         _btnFollow.Click += async (_, _) => await AskFollowAsync();
@@ -993,6 +1006,27 @@ public sealed class MainForm : Form
                 if (_tree.SelectIssue(id)) return;
             }
             await ShowIssueAsync(id); // no está en el árbol: se muestra igual
+        }
+    }
+
+    /// <summary>Abre la ventana de edición; si se guardó algo, actualiza las listas, el árbol y el detalle.</summary>
+    private async Task EditIssueAsync(Issue issue)
+    {
+        using var dialog = new EditIssueDialog(_repo, _cfg, issue);
+        dialog.ShowDialog(this);
+        if (dialog.Updated is { } updated)
+        {
+            _repo.ApplyEdit(updated);
+            RenderAll();
+            SetStatus($"#{updated.Id} actualizado en Redmine");
+            await ShowIssueAsync(updated.Id);
+        }
+        else if (dialog.LoggedHours)
+        {
+            // solo se imputaron horas: se vuelve a leer el ticket para ver sus horas al día
+            _repo.ForgetDetail(issue.Id);
+            SetStatus($"Horas imputadas al #{issue.Id}");
+            await ShowIssueAsync(issue.Id);
         }
     }
 

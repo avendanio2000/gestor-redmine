@@ -107,6 +107,9 @@ public sealed partial class IssueDetailView : Control
     /// <summary>Botón del reloj de arena del encabezado: ver las horas imputadas al ticket mostrado.</summary>
     public event EventHandler<Issue>? TimeRequested;
 
+    /// <summary>Botón del lápiz del encabezado: editar los campos principales del ticket mostrado.</summary>
+    public event EventHandler<Issue>? EditRequested;
+
     public IssueDetailView(IssueRepository repo, AppConfig cfg)
     {
         _repo = repo;
@@ -452,12 +455,19 @@ public sealed partial class IssueDetailView : Control
             var (label, color) = IssueTreeView.FollowBadge(issue.Follow);
             bx += Theme.DrawBadge(g, label, Theme.Caption, color, bx, y).Width + 6;
         }
-        Theme.DrawTicketRef(g, $"#{issue.Id}", $" · {issue.ProjectName}", new Rectangle((int)bx + 4, y, r.Right - (int)bx - 120, 18), ink, dim);
+        // arriba a la derecha: el lápiz de editar (chico, como el reloj de los nodos del árbol) y, a su izquierda, "Abrir en Redmine"
+        bool loaded = issue.CreatedOn != default;
+        int pencil = Theme.S(17);
+        var edit = new Rectangle(r.Right - 14 - pencil, y + (18 - pencil) / 2, pencil, pencil);
+        DrawCircle(g, edit, loaded);
+        DrawPencil(g, edit, loaded ? Theme.TextMain : Theme.Gray);
+        _tips.Add((edit, $"Editar el #{issue.Id}: estado, prioridad, asignado, fechas, horas y % realizado"));
+        if (loaded) _links.Add((edit, () => EditRequested?.Invoke(this, issue)));
 
-        // enlace "Abrir en Redmine"
         const string open = "Abrir en Redmine ↗";
         var ow = TextRenderer.MeasureText(open, Theme.Small).Width;
-        var orect = new Rectangle(r.Right - ow - 14, y, ow, 18);
+        var orect = new Rectangle(edit.X - Theme.S(8) - ow, y, ow, 18);
+        Theme.DrawTicketRef(g, $"#{issue.Id}", $" · {issue.ProjectName}", new Rectangle((int)bx + 4, y, Math.Max(40, orect.X - (int)bx - 14), 18), ink, dim);
         TextRenderer.DrawText(g, open, Theme.Small, orect, link, One);
         _links.Add((orect, () => OpenInBrowser?.Invoke(this, issue)));
 
@@ -506,6 +516,15 @@ public sealed partial class IssueDetailView : Control
         _tips.Add((time, $"Horas imputadas al #{id}" + (issue.SpentHours is > 0 ? $" ({Hours(issue.SpentHours)})" : "")));
         if (loaded) _links.Add((time, () => TimeRequested?.Invoke(this, issue)));
         return 3 * size + 3 * gap + 8;
+    }
+
+    private static void DrawPencil(Graphics g, Rectangle r, Color color)
+    {
+        float cx = r.X + r.Width / 2f, cy = r.Y + r.Height / 2f, a = r.Width * 0.22f;
+        using var body = new Pen(color, Math.Max(1.6f, r.Width * 0.1f)) { StartCap = LineCap.Flat, EndCap = LineCap.Triangle };
+        g.DrawLine(body, cx - a * 0.5f, cy + a * 0.5f, cx + a, cy - a);          // el lápiz, en diagonal
+        using var tip = new Pen(color, Math.Max(1f, r.Width * 0.06f)) { StartCap = LineCap.Round, EndCap = LineCap.Round };
+        g.DrawLine(tip, cx - a * 1.1f, cy + a * 1.1f, cx - a * 0.35f, cy + a * 1.1f); // la línea de escritura
     }
 
     private void DrawCircle(Graphics g, Rectangle r, bool enabled)

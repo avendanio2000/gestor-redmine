@@ -72,7 +72,10 @@ public sealed class GroupHoursDialog : HoursDialog
         open.Click += (_, _) => { if (ChosenId is int id) DarkControls.Shell($"{_redmineUrl}/time_entries?set_filter=1&issue_id={id}"); };
         var detail = DarkControls.Button("Ver horas del ticket");
         detail.Click += async (_, _) => { if (ChosenId is int id) await OpenTicketAsync(id); };
-        Compose(_header, null, Array.Empty<CheckBox>(), new[] { detail, open });
+        var board = DarkControls.Button("Tablero de estados");
+        board.Click += (_, _) => OpenBoard();
+        new ToolTip().SetToolTip(board, "Los estados por los que pasó cada ticket del nodo, como un tablero scrum");
+        Compose(_header, null, Array.Empty<CheckBox>(), new[] { board, detail, open });
     }
 
     protected override async Task LoadAsync()
@@ -152,6 +155,7 @@ public sealed class GroupHoursDialog : HoursDialog
                 row["Horas"] = hours;
                 row["Acumuladas"] = sum;
                 row["Estado"] = ticket.StatusAtLast;
+                row["EstadoActual"] = ticket.Issue.StatusName;
                 Table.Rows.Add(row);
             }
             foreach (var t in tickets.Where(t => t.Entries.Count == 0))
@@ -176,6 +180,7 @@ public sealed class GroupHoursDialog : HoursDialog
         row["Imputaron"] = "";
         row["Actividades"] = "";
         row["Estado"] = "";
+        row["EstadoActual"] = issue.StatusName;
         return row;
     }
 
@@ -186,6 +191,15 @@ public sealed class GroupHoursDialog : HoursDialog
     protected override void OnLoadedColumnChanged()
     {
         if (_ready) ShowLegend();
+    }
+
+    /// <summary>Tablero de estados de todos los tickets del nodo.</summary>
+    private void OpenBoard()
+    {
+        if (!_ready || _tickets.Count == 0) return;
+        using var dialog = new HoursBoardDialog(_repo, Cfg, _scope.Title, $"{_tickets.Count} tickets debajo de este nodo",
+            _tickets.Values.Select(t => (t.Data.Issue.Id, t.Data.Entries)));
+        dialog.ShowDialog(this);
     }
 
     private async Task OpenTicketAsync(int id)

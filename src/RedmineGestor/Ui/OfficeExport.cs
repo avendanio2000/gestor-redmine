@@ -74,7 +74,7 @@ internal static class OfficeExport
 
     private static void FromExcel(string source, string pdf, Action<Process> started)
     {
-        const int ForceDisableMacros = 3, TypePdf = 0, StandardQuality = 0;
+        const int ForceDisableMacros = 3, TypePdf = 0, StandardQuality = 0, Landscape = 2;
         dynamic excel = Create("Excel.Application", "Excel"); // arranca un Excel nuevo, aparte del que se esté usando
         IntPtr job = IntPtr.Zero;
         dynamic? book = null;
@@ -97,12 +97,14 @@ internal static class OfficeExport
             // con una contraseña cualquiera, un libro protegido da error en vez de esperar un diálogo que no se ve
             book = excel.Workbooks.Open(source, 0, true, Type.Missing, "-", "-", true);
 
-            // cada hoja, a lo ancho de una página (solo en memoria: no se guarda)
+            // cada hoja, apaisada y a lo ancho de una página (solo en memoria: no se guarda)
             foreach (dynamic sheet in book!.Worksheets)
             {
                 try
                 {
                     dynamic setup = sheet.PageSetup;
+                    try { setup.Orientation = Landscape; }
+                    catch (COMException) { /* sin impresora instalada Excel no deja cambiarla: queda como estaba */ }
                     setup.Zoom = false;
                     setup.FitToPagesWide = 1;
                     setup.FitToPagesTall = false;

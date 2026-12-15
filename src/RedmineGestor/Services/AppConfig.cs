@@ -33,6 +33,12 @@ public sealed class AppConfig
     /// </summary>
     public List<int> FollowedIssues { get; set; } = new();
 
+    /// <summary>Tickets que marqué como "destacados" en el árbol para tenerlos más a la vista (solo local).</summary>
+    public List<int> HighlightedIssues { get; set; } = new();
+
+    /// <summary>En el tablero de estados, ocultar las tarjetas de los estados sin horas imputadas.</summary>
+    public bool BoardHideEmpty { get; set; }
+
     /// <summary>Sumar también los tickets abiertos que monitoreo en Redmine (botón "Monitorizar").</summary>
     public bool IncludeWatched { get; set; } = true;
 
@@ -134,6 +140,7 @@ public sealed class AppConfig
     {
         ListValues = new Dictionary<string, Dictionary<string, string>>(ListValues ?? new(), StringComparer.OrdinalIgnoreCase);
         GridColumnWidths ??= new();
+        HighlightedIssues ??= new();
     }
     // ───────────────────────────────────────────────────────────────────────
 

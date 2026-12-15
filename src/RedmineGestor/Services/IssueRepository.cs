@@ -328,6 +328,65 @@ public sealed class IssueRepository
         return issue;
     }
 
+    // ── edición (la única escritura en Redmine; la confirma el usuario en la ventana de edición) ──
+
+    /// <summary>El ticket tal como está ahora en Redmine, para editarlo.</summary>
+    public Task<Issue> GetForEditAsync(int id, CancellationToken ct = default) => _client.GetIssueForEditAsync(id, ct);
+
+    /// <summary>Usuarios y grupos del proyecto a quienes se puede asignar (vacío si no hay permiso para ver los miembros).</summary>
+    public async Task<List<NamedRef>> GetAssigneesAsync(int projectId, CancellationToken ct = default)
+    {
+        try
+        {
+            var all = new List<NamedRef>();
+            foreach (var m in await _client.GetMembershipsAsync(projectId, ct))
+                if ((m.User ?? m.Group) is { } who && all.All(a => a.Id != who.Id)) all.Add(who);
+            return all.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+        catch (RedmineException)
+        {
+            return new List<NamedRef>();
+        }
+    }
+
+    public Task UpdateIssueAsync(int id, IReadOnlyDictionary<string, object?> fields, CancellationToken ct = default)
+        => _client.UpdateIssueAsync(id, fields, ct);
+
+    // ── imputación de horas (la otra escritura, también confirmada por el usuario) ──
+
+    public Task<List<NamedRef>> GetActivitiesAsync(CancellationToken ct = default) => _client.GetActivitiesAsync(ct);
+
+    public Task<List<(int Id, string Name, List<string> Values)>> GetTimeEntryFieldsAsync(int projectId, CancellationToken ct = default)
+        => _client.GetTimeEntryFieldsAsync(projectId, ct);
+
+    public Task CreateTimeEntryAsync(int issueId, double hours, DateTime spentOn, int activityId, string comments,
+        IReadOnlyList<(int Id, string Value)> custom, CancellationToken ct = default)
+        => _client.CreateTimeEntryAsync(issueId, hours, spentOn, activityId, comments, custom, ct);
+
+    /// <summary>Descarta el detalle guardado de un ticket para volver a leerlo (por ejemplo, después de imputarle horas).</summary>
+    public void ForgetDetail(int id) => _details.Remove(id);
+
+    /// <summary>Después de guardar: copia los datos nuevos a las listas en memoria y descarta el detalle guardado.</summary>
+    public void ApplyEdit(Issue fresh)
+    {
+        _details.Remove(fresh.Id);
+        Remember(fresh.AssignedTo);
+        foreach (var list in new[] { Mine, Followed, Context, ScopeIssues, ScopeContext })
+            foreach (var i in list.Where(i => i.Id == fresh.Id))
+            {
+                i.Status = fresh.Status;
+                i.Priority = fresh.Priority;
+                i.AssignedTo = fresh.AssignedTo;
+                i.StartDate = fresh.StartDate;
+                i.DueDate = fresh.DueDate;
+                i.DoneRatio = fresh.DoneRatio;
+                i.EstimatedHours = fresh.EstimatedHours;
+                i.UpdatedOn = fresh.UpdatedOn;
+                Mark(i);
+            }
+        SaveCache();
+    }
+
     // tope de tickets (con subtareas) a los que se les lee el histórico para saber su estado en cada imputación
     private const int MaxTimeSheetIssues = 40;
 

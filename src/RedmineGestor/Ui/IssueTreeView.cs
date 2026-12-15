@@ -436,13 +436,15 @@ public sealed class IssueTreeView : Control
         // tarjeta final con color propio: el texto pasa a blanco o negro y el borde conserva el color del estado
         Color? paint = !issue.IsContext && n.Children.Count == 0 ? LeafColor : null;
         var ink = paint is { } painted ? HeaderColors.TextOn(painted) : Color.Empty;
+        bool marked = IsHighlighted?.Invoke(issue.Id) == true; // destacado: toda la tarjeta con borde naranja más grueso
+        if (marked) rf = RectangleF.Inflate(rf, -1f, -1f); // el trazo grueso se reparte a los dos lados: que no se salga de la fila
 
         if (issue.IsContext)
         {
             using (var path = Theme.RoundRect(rf, 6))
             {
                 using (var b = new SolidBrush(hover ? Theme.Panel : Theme.TreeBack)) g.FillPath(b, path);
-                using var p = new Pen(sel ? Theme.Highlight : Theme.Line, sel ? 1.4f : 1f) { DashStyle = DashStyle.Dash };
+                using var p = new Pen(marked ? MarkedEdge : sel ? Theme.Highlight : Theme.Line, marked ? 2.6f : sel ? 1.4f : 1f) { DashStyle = DashStyle.Dash };
                 g.DrawPath(p, path);
             }
         }
@@ -451,8 +453,15 @@ public sealed class IssueTreeView : Control
             var fill = paint is { } own ? (sel ? Theme.Mix(ink, 45, own) : hover ? Theme.Mix(ink, 22, own) : own)
                 : sel ? Theme.Mix(sc, 60, Theme.Back) : hover ? Theme.Control : Theme.Card;
             Theme.FillRound(g, rf, 6, fill,
-                sel ? Theme.Highlight : HighlightMine && issue.IsMine ? Theme.Strong(Theme.AccentSoft) : Theme.Mix(sc, hover ? 230 : 190, Theme.Back),
-                sel ? (paint != null ? 2.6f : 1.6f) : HighlightMine && issue.IsMine ? 2f : 1.2f);
+                marked ? MarkedEdge : sel ? Theme.Highlight : HighlightMine && issue.IsMine ? Theme.Strong(Theme.AccentSoft) : Theme.Mix(sc, hover ? 230 : 190, Theme.Back),
+                marked ? 3f : sel ? (paint != null ? 2.6f : 1.6f) : HighlightMine && issue.IsMine ? 2f : 1.2f);
+            if (marked && sel)
+            {
+                // elegida y destacada a la vez: el borde naranja se queda y la elección se ve con un filete interior
+                using var path = Theme.RoundRect(RectangleF.Inflate(rf, -2.6f, -2.6f), 4);
+                using var inner = new Pen(Theme.Highlight, 1.2f);
+                g.DrawPath(inner, path);
+            }
         }
 
         int x = rc.X + 6;
@@ -599,6 +608,15 @@ public sealed class IssueTreeView : Control
     /// <summary>Devuelve si un ticket está en mi lista local de seguidos (lo provee la ventana principal).</summary>
     public Func<int, bool>? IsFollowedLocally { get; set; }
 
+    /// <summary>Devuelve si un ticket está destacado (lo provee la ventana principal).</summary>
+    public Func<int, bool>? IsHighlighted { get; set; }
+
+    /// <summary>Pedido de destacar (true) o dejar de destacar (false) un ticket.</summary>
+    public event EventHandler<(int Id, bool On)>? HighlightRequested;
+
+    // el borde del ícono de los destacados: naranja intenso, que se distingue sobre el verde y sobre el color de cada tipo
+    private static readonly Color MarkedEdge = Color.FromArgb(255, 107, 0);
+
     /// <summary>Se tocó el reloj de arena de un nodo padre.</summary>
     public event EventHandler<HoursScope>? HoursRequested;
 
@@ -622,6 +640,8 @@ public sealed class IssueTreeView : Control
             menu.Items.Add($"Seguir #{issue.Id} (con sus hijos)", null, (_, _) => FollowRequested?.Invoke(this, (issue.Id, true)));
         if (issue.Follow == FollowKind.Watched)
             menu.Items.Add(new ToolStripLabel("Monitoreado en Redmine: se quita desde Redmine") { ForeColor = Theme.TextDim });
+        bool marked = IsHighlighted?.Invoke(issue.Id) ?? false;
+        menu.Items.Add(marked ? $"Dejar de destacar #{issue.Id}" : $"Destacar #{issue.Id}", null, (_, _) => HighlightRequested?.Invoke(this, (issue.Id, !marked)));
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Abrir en Redmine", null, (_, _) => IssueActivated?.Invoke(this, issue));
         menu.Items.Add("Copiar número y título", null, (_, _) => Clipboard.SetText($"#{issue.Id} {issue.Subject}"));

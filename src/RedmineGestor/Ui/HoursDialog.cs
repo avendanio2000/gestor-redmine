@@ -179,7 +179,8 @@ public abstract partial class HoursDialog : Form
         Table.Columns.Add("DiaNum", typeof(int)); // el día ordena de lunes a domingo, no por abecedario
         Table.Columns.Add("Horas", typeof(double));
         Table.Columns.Add("Acumuladas", typeof(double));
-        Table.Columns.Add("Estado", typeof(string));
+        Table.Columns.Add("Estado", typeof(string));        // el que tenía el ticket al cargar la imputación
+        Table.Columns.Add("EstadoActual", typeof(string));  // el que tiene hoy
     }
 
     protected static DataGridViewColumn[] TimeColumns() => new DataGridViewColumn[]
@@ -201,7 +202,8 @@ public abstract partial class HoursDialog : Form
     {
         DarkControls.Col("HORAS", "Horas", 68, align: DataGridViewContentAlignment.MiddleRight),
         DarkControls.Col("ACUMULADAS", "Acumuladas", 104, align: DataGridViewContentAlignment.MiddleRight),
-        DarkControls.Col("ESTADO EN ESE MOMENTO", "Estado", statusWidth),
+        DarkControls.Col("ESTADO PREVIO", "Estado", statusWidth),
+        DarkControls.Col("ESTADO ACTUAL", "EstadoActual", statusWidth),
     };
 
     /// <summary>Los datos de tiempo de una fila, tomados de una imputación.</summary>
@@ -234,6 +236,8 @@ public abstract partial class HoursDialog : Form
         Grid.Columns["Hora"]!.ToolTipText = "Hora en que se cargó la imputación";
         Grid.Columns["CargadoEl"]!.ToolTipText = "Fecha en que se cargó (en naranja si fue otro día que el imputado)";
         Grid.Columns["Dia"]!.ToolTipText = "Día de la semana de la fecha imputada";
+        Grid.Columns["Estado"]!.ToolTipText = "Estado que tenía el ticket cuando se cargó la imputación";
+        Grid.Columns["EstadoActual"]!.ToolTipText = "Estado que tiene hoy el ticket";
         Grid.Columns["Fecha"]!.DefaultCellStyle.Format = "dd/MM/yyyy";
         Grid.Columns["CargadoEl"]!.DefaultCellStyle.Format = "dd/MM/yyyy";
         _loadedColumn.Checked = Cfg.HoursLoadedColumn;
@@ -394,7 +398,7 @@ public abstract partial class HoursDialog : Form
         var text = row.Cells[column].FormattedValue?.ToString() ?? "";
         return column switch
         {
-            "Estado" => PillWidth(text),
+            "Estado" or "EstadoActual" => PillWidth(text),
             "Horas" => Theme.S(56),
             "Acumuladas" => Theme.S(80),
             _ => TextRenderer.MeasureText(text, column == "Fecha" ? Theme.Bold : Theme.UiFont).Width + Theme.S(16),
@@ -519,7 +523,7 @@ public abstract partial class HoursDialog : Form
         e.Handled = true;
     }
 
-    protected virtual bool Paints(string column) => column is "Horas" or "Acumuladas" or "Estado";
+    protected virtual bool Paints(string column) => column is "Horas" or "Acumuladas" or "Estado" or "EstadoActual";
 
     /// <summary>Total contra el que se miden las barras del acumulado y, si hay, el límite que no habría que pasar.</summary>
     protected abstract (double Total, double? Limit) BarScale { get; }
@@ -528,8 +532,8 @@ public abstract partial class HoursDialog : Form
     {
         switch (column)
         {
-            case "Estado":
-                if (view["Estado"] is string { Length: > 0 } status) Pill(g, cell, status, Theme.StatusColor(status));
+            case "Estado" or "EstadoActual":
+                if (view[column] is string { Length: > 0 } status) Pill(g, cell, status, Theme.StatusColor(status));
                 break;
             case "Horas" when view["Horas"] is double hours:
                 var chip = new Rectangle(cell.Right - Theme.S(48), cell.Y + (cell.Height - Theme.S(21)) / 2, Theme.S(42), Theme.S(21));
